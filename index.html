@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#234b40">
+  <meta name="description" content="선생님의 희망을 모아 만드는 학년·업무 배치 보드">
+  <title>자리모음 · 교사 희망 배치</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <script src="./config.js" defer></script>
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#board">배치 보드로 건너뛰기</a>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="자리모음 홈"><span class="brand-symbol" aria-hidden="true">▦</span><span>자리모음<small>TEACHER PLACEMENT</small></span></a>
+    <div class="top-actions"><span id="mode-label" class="mode-label"></span><button id="account-button" class="button subtle">로그인</button></div>
+  </header>
+  <main>
+    <div id="demo-banner" class="demo-banner" hidden><span><b>체험 보드</b> · 예시 자료로 자유롭게 사용해 보세요. 변경 사항은 이 브라우저에만 저장됩니다.</span><button id="reset-demo" class="text-button">체험 초기화</button></div>
+    <section class="intro">
+      <div><div class="eyebrow"><span class="tiny-line"></span>함께 만드는 새로운 학기</div><h1 id="board-title">교사 희망 배치 보드</h1><p>선생님의 카드를 원하는 자리에 놓아주세요.<br class="mobile-break"> 서로의 희망이 한눈에 모입니다.</p></div>
+      <div class="intro-mark" aria-hidden="true"><span>우리의 다음 자리</span><div class="mini-cards"><i>가</i><i>나</i><i>다</i></div></div>
+    </section>
+    <section class="overview" aria-label="배치 현황">
+      <div><span class="metric-label">함께하는 선생님</span><strong id="total-count">—<small>명</small></strong></div>
+      <div><span class="metric-label">희망 입력</span><strong id="placed-count">—<small>명</small></strong></div>
+      <div><span class="metric-label">아직 미입력</span><strong id="waiting-count">—<small>명</small></strong></div>
+      <div><span class="metric-label">정원 초과 자리</span><strong id="conflict-count">—<small>곳</small></strong></div>
+      <div class="overview-status"><span id="accepting-label" class="status-pill">로그인 후 확인</span><span id="sync-label">접속을 기다리고 있어요</span></div>
+    </section>
+    <section id="simulation-bar" class="simulation-bar" hidden aria-label="시뮬레이션 제어"><div><b>배치 시뮬레이션 중</b><span id="simulation-description">실제 신청에는 영향을 주지 않습니다.</span></div><div class="button-group"><button id="undo-simulation" class="button">한 단계 취소</button><button id="reset-simulation" class="button">시작 위치로</button><button id="cancel-simulation" class="button">종료</button><button id="apply-simulation" class="button primary">실제 배치에 적용</button></div></section>
+    <section class="workspace-toolbar" aria-label="보드 도구">
+      <div class="tabs" role="group" aria-label="보기 필터"><button class="tab active" data-filter="all">전체 보드</button><button class="tab" data-filter="grade">학년·반</button><button class="tab" data-filter="office">교무실·직급</button></div>
+      <div class="tools"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="선생님 이름 검색" aria-label="선생님 이름 검색"></label><button id="refresh-button" class="icon-button" title="새로고침" aria-label="새로고침">↻</button><button id="admin-button" class="button" hidden>관리자 설정</button><button id="simulate-button" class="button primary" hidden><span aria-hidden="true">◇</span> 시뮬레이션</button></div>
+    </section>
+    <div class="board-caption"><span id="interaction-help">로그인하면 희망 위치를 입력할 수 있습니다.</span><span><i class="legend-dot"></i> 정원 초과 · 희망 중복 가능</span></div>
+    <section id="board" class="board" aria-label="교사 배치 보드" tabindex="-1"><div class="welcome-panel"><span class="welcome-icon" aria-hidden="true">▦</span><h2>새 학기, 함께 자리 잡아요.</h2><p>이름과 비밀번호로 로그인하면<br>전체 희망 배치 보드를 볼 수 있어요.</p><button id="welcome-login" class="button primary">보드 입장하기</button></div></section>
+    <footer><span>자리모음 <span class="footer-dot">·</span> 선생님의 희망을 잇는 공간</span><span>카드 선택 후 위치 선택으로도 이동할 수 있어요.</span></footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-top"><div><span id="dialog-kicker" class="eyebrow">자리모음</span><h2 id="dialog-title"></h2></div><button id="close-dialog" class="icon-button" aria-label="닫기">×</button></div><div id="dialog-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
