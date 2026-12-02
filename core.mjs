@@ -27,3 +27,26 @@ export function csvCell(value) {
   if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
+
+// 이름을 수정해도 기존 카드가 연결된 학년·교무실·직급 ID는 유지합니다.
+export function settingsWithGroup(settings,type,id,group) {
+  if(!['grade','office'].includes(type))throw new Error('보드 유형이 올바르지 않습니다.');
+  const next=copy(settings),key=type==='grade'?'grades':'offices';
+  const index=next[key].findIndex(item=>item.id===id);
+  if(group===null){
+    if(index<0)throw new Error('삭제할 보드를 찾을 수 없습니다.');
+    next[key].splice(index,1);
+  }else if(index>=0){
+    if(group.id!==id)throw new Error('기존 보드 ID는 변경할 수 없습니다.');
+    next[key][index]=copy(group);
+  }else{
+    if(id!==null)throw new Error('수정할 보드를 찾을 수 없습니다. 최신 보드를 다시 불러오세요.');
+    if(next[key].length>=(type==='grade'?12:20))throw new Error(type==='grade'?'학년은 최대 12개입니다.':'교무실은 최대 20개입니다.');
+    next[key].push(copy(group));
+  }
+  return next;
+}
+export function membersInRemovedSlots(members,nextSettings) {
+  const valid=new Set(groups(nextSettings).flatMap(g=>g.slots.map(s=>s.id)));
+  return members.filter(member=>!valid.has(member.placement||''));
+}

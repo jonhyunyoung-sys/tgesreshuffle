@@ -1,4 +1,4 @@
-import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell} from './core.mjs';
+import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots} from './core.mjs';
 import {request,isDemo,resetDemo} from './api.mjs';
 
 const $=selector=>document.querySelector(selector);
@@ -50,6 +50,7 @@ function render(){
   $('#demo-banner').hidden=!isDemo;$('#mode-label').textContent=auth?(admin()?'관리자 모드':'교사 모드'):'우리 학교 희망 배치';
   $('#account-button').textContent=auth?(admin()?'관리자':state?.members.find(m=>m.id===auth.session.memberId)?.name||'내 계정'):'로그인';
   $('#admin-button').hidden=!admin()||!state;$('#simulate-button').hidden=!admin()||!state;
+  $('#add-board-button').hidden=!admin()||!state||!!simulation;
   $('#admin-button').disabled=!!simulation;$('#simulate-button').disabled=!!simulation;
   $('#simulation-bar').hidden=!simulation;
   if(simulation){const changed=simulationChanges(simulation.original,simulation.draft).length;$('#simulation-description').textContent=`${changed}명 이동 · 실제 신청에는 영향을 주지 않습니다.${state.revision!==simulation.original.revision?' 최신 배치가 변경되어 적용할 수 없습니다.':''}`;$('#undo-simulation').disabled=!simulation.history.length;$('#apply-simulation').disabled=busy||!changed||state.revision!==simulation.original.revision;}
@@ -69,7 +70,9 @@ function render(){
   const allGroups=groups(data.settings).filter(g=>g.type==='waiting'||filter==='all'||g.type===filter);
   $('#board').innerHTML=allGroups.map(group=>{
     const groupCount=data.members.filter(m=>group.slots.some(s=>s.id===(m.placement||''))).length;
-    return `<article class="column ${group.type}" aria-label="${h(group.name)}"><header class="column-head"><div class="column-heading"><h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
+    const editable=admin()&&!simulation&&group.type!=='waiting';
+    const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'?'반 추가':'직급 추가'}">+</button><button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg></button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:'';
+    return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head"><div class="column-heading-row"><div class="column-heading"><h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
       const allMembers=data.members.filter(m=>(m.placement||'')===slot.id),members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span></div>${members.length?members.map(m=>cardHtml(m)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
@@ -121,7 +124,13 @@ async function moveMember(id,placement){
   if(simulation){simulation.history.push(copy(simulation.draft));member.placement=placement||null;render();toast(`${member.name} 선생님을 이동했습니다. (시뮬레이션)`);return true;}
   const ok=await mutate('move',{memberId:id,placement:placement||null});if(ok)toast(`${member.name} 선생님의 희망 위치를 저장했습니다.`);return ok;
 }
-$('#board').addEventListener('click',event=>{if(event.target.closest('[data-login]'))return showLogin();const card=event.target.closest('[data-member]');if(card)showMove(card.dataset.member);});
+$('#board').addEventListener('click',event=>{
+  if(event.target.closest('[data-login]'))return showLogin();
+  if(event.target.closest('[data-edit-board]'))return showBoardEditor(event.target.closest('[data-edit-board]').dataset.editBoard);
+  if(event.target.closest('[data-delete-board]'))return deleteBoard(event.target.closest('[data-delete-board]').dataset.deleteBoard);
+  if(event.target.closest('[data-add-slot]'))return addBoardSlot(event.target.closest('[data-add-slot]').dataset.addSlot);
+  const card=event.target.closest('[data-member]');if(card)showMove(card.dataset.member);
+});
 $('#board').addEventListener('dragstart',event=>{const card=event.target.closest('[data-member]');if(!card||!canMove(visible().members.find(m=>m.id===card.dataset.member))){event.preventDefault();return;}event.dataTransfer.setData('text/plain',card.dataset.member);event.dataTransfer.effectAllowed='move';});
 $('#board').addEventListener('dragover',event=>{const slot=event.target.closest('[data-slot]');if(!slot||!auth||busy)return;event.preventDefault();event.dataTransfer.dropEffect='move';slot.classList.add('dragover');const board=$('#board'),rect=board.getBoundingClientRect();if(event.clientX>rect.right-65)board.scrollLeft+=14;if(event.clientX<rect.left+65)board.scrollLeft-=14;});
 $('#board').addEventListener('dragleave',event=>{const slot=event.target.closest('[data-slot]');if(slot&&!slot.contains(event.relatedTarget))slot.classList.remove('dragover');});
@@ -151,6 +160,94 @@ $('#undo-simulation').addEventListener('click',()=>{if(simulation?.history.lengt
 $('#reset-simulation').addEventListener('click',()=>{if(simulation){simulation.history.push(copy(simulation.draft));simulation.draft=copy(simulation.original);render();toast('시뮬레이션 시작 위치로 돌아왔습니다.');}});
 $('#cancel-simulation').addEventListener('click',()=>{simulation=null;render();toast('시뮬레이션을 종료했습니다. 실제 배치를 표시합니다.');refresh(true);});
 $('#apply-simulation').addEventListener('click',applySimulation);
+
+function findBoard(id){
+  const grade=state.settings.grades.find(g=>g.id===id);
+  if(grade)return {type:'grade',group:grade};
+  const office=state.settings.offices.find(o=>o.id===id);
+  return office?{type:'office',group:office}:null;
+}
+function focusBoard(id,type){
+  if(filter!=='all'&&filter!==type){filter=type;document.querySelectorAll('[data-filter]').forEach(el=>el.classList.toggle('active',el.dataset.filter===filter));render();}
+  requestAnimationFrame(()=>Array.from(document.querySelectorAll('[data-group]')).find(el=>el.dataset.group===id)?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'}));
+}
+async function saveBoardSettings(settings,revision){
+  const stranded=membersInRemovedSlots(state.members,settings);
+  if(stranded.length){formError(new Error(`${stranded.map(m=>m.name).join(', ')} 선생님이 배치된 자리가 포함되어 있습니다. 카드를 미배치 또는 다른 자리로 옮긴 뒤 삭제하세요.`));return false;}
+  return mutate('saveSettings',{settings},{revision});
+}
+function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'grade',addRole=false}={}){
+  if(!admin()||simulation||busy||!state)return;
+  const found=id?findBoard(id):null;if(id&&!found)return toast('보드를 찾을 수 없습니다. 새로고침해 주세요.',true);
+  const original=copy(state.settings),revision=state.revision;
+  let type=found?.type||initialType;
+  const drafts={
+    grade:found?.type==='grade'?copy(found.group):{id:uid('g'),name:'',classes:1},
+    office:found?.type==='office'?copy(found.group):{id:uid('o'),name:'',roles:[{id:uid('r'),name:'교과전담',capacity:1}]}
+  };
+  if(addRole){if(drafts.office.roles.length>=30)return toast('직급은 교무실당 최대 30개입니다.',true);drafts.office.roles.push({id:uid('r'),name:'',capacity:1});}
+  const stepper=(value,min,max,key,label)=>`<div class="quantity-stepper"><button type="button" class="quantity-button" data-count="${h(key)}" data-delta="-1" aria-label="${h(label)} 줄이기" ${value<=min?'disabled':''}>−</button><output aria-label="${h(label)}" aria-live="polite">${value}</output><button type="button" class="quantity-button" data-count="${h(key)}" data-delta="1" aria-label="${h(label)} 늘리기" ${value>=max?'disabled':''}>+</button></div>`;
+  openDialog(id?'보드 수정':'새 보드 추가',`${id?'':`<div class="login-tabs" role="group" aria-label="추가할 보드 유형"><button type="button" data-quick-type="grade">학년·반</button><button type="button" data-quick-type="office">교무실·직급</button></div>`}<form id="quick-board-form"><label class="field"><span id="quick-name-label"></span><input id="quick-board-name" maxlength="30" required></label><div id="quick-board-details"></div>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-board-edit" class="button">취소</button><button class="button primary">${id?'변경 저장':'보드 추가'}</button></div></form>`,{kicker:'보드에서 바로 관리'});
+  function drawDetails(){
+    const draft=drafts[type];
+    $('#quick-board-details').innerHTML=type==='grade'?`<div class="quantity-field"><span>반 수</span>${stepper(draft.classes,1,30,'classes','반 수')}</div><p class="form-help">+로 마지막 반을 추가하고 −로 마지막 반을 줄일 수 있습니다. 기존 반의 카드는 유지됩니다.</p>`:`<div class="section-title"><h3>직급과 정원</h3><button type="button" id="quick-add-role" class="button">+ 직급 추가</button></div><div class="quick-roles">${draft.roles.map((r,i)=>`<div class="quick-role"><div class="quick-role-name"><label class="field"><span class="screen-reader">${i+1}번째 직급명</span><input data-quick-role="${h(r.id)}" value="${h(r.name)}" placeholder="직급 이름" maxlength="30" required></label><button type="button" class="board-icon remove-board" data-quick-remove-role="${h(r.id)}" aria-label="${h(r.name||'새 직급')} 삭제" title="직급 삭제" ${draft.roles.length<=1?'disabled':''}>×</button></div><div class="quantity-field"><span>정원</span>${stepper(r.capacity,1,100,r.id,(r.name||'직급')+' 정원')}</div></div>`).join('')}</div><p class="form-help">교무실 근무 정원: <b>${draft.roles.reduce((sum,r)=>sum+r.capacity,0)}명</b> · 직급별 + / −로 조절하세요.</p>`;
+  }
+  function drawType(){
+    content.querySelectorAll('[data-quick-type]').forEach(el=>el.classList.toggle('active',el.dataset.quickType===type));
+    $('#quick-name-label').textContent=type==='grade'?'학년 이름':'교무실 이름';
+    $('#quick-board-name').maxLength=type==='grade'?20:30;
+    $('#quick-board-name').placeholder=type==='grade'?'예: 1학년':'예: 본교무실';
+    $('#quick-board-name').value=drafts[type].name;drawDetails();
+  }
+  drawType();
+  content.querySelectorAll('[data-quick-type]').forEach(el=>el.addEventListener('click',()=>{type=el.dataset.quickType;drawType();$('#quick-board-name').focus();}));
+  $('#cancel-board-edit').addEventListener('click',closeDialog);
+  $('#quick-board-form').addEventListener('input',event=>{if(event.target.id==='quick-board-name')drafts[type].name=event.target.value;if(event.target.dataset.quickRole)drafts.office.roles.find(r=>r.id===event.target.dataset.quickRole).name=event.target.value;});
+  $('#quick-board-form').addEventListener('click',event=>{
+    const button=event.target.closest('button[type="button"]');if(!button||button.id==='cancel-board-edit')return;
+    const draft=drafts[type];
+    if(button.dataset.count){
+      const delta=Number(button.dataset.delta);
+      if(type==='grade'){
+        const next=draft.classes+delta;if(next<1||next>30)return;
+        if(delta<0&&state.members.some(m=>m.placement===`${draft.id}:c${draft.classes}`))return toast('마지막 반에 선생님이 있습니다. 카드를 다른 자리로 옮긴 뒤 줄여주세요.',true);
+        draft.classes=next;
+      }else{const role=draft.roles.find(r=>r.id===button.dataset.count);if(!role)return;role.capacity=Math.max(1,Math.min(100,role.capacity+delta));}
+    }else if(button.id==='quick-add-role'){
+      if(draft.roles.length>=30)return toast('직급은 최대 30개입니다.',true);draft.roles.push({id:uid('r'),name:'',capacity:1});
+    }else if(button.dataset.quickRemoveRole){
+      if(draft.roles.length<=1)return;
+      if(state.members.some(m=>m.placement===`${draft.id}:${button.dataset.quickRemoveRole}`))return toast('이 직급에 배치된 카드를 옮긴 뒤 삭제해 주세요.',true);
+      draft.roles=draft.roles.filter(r=>r.id!==button.dataset.quickRemoveRole);
+    }else return;
+    const focusKey=button.dataset.count,focusDelta=button.dataset.delta;drawDetails();
+    if(focusKey)Array.from(content.querySelectorAll('[data-count]')).find(el=>el.dataset.count===focusKey&&el.dataset.delta===focusDelta&&!el.disabled)?.focus();
+    else if(button.id==='quick-add-role')content.querySelector('.quick-role:last-child input')?.focus();
+  });
+  $('#quick-board-form').addEventListener('submit',async event=>{
+    event.preventDefault();const draft=copy(drafts[type]);draft.name=draft.name.trim();if(type==='office')draft.roles.forEach(r=>r.name=r.name.trim());
+    if(!draft.name||type==='office'&&draft.roles.some(r=>!r.name))return formError(new Error('보드 이름과 직급 이름을 입력하세요.'));
+    let next;try{next=settingsWithGroup(original,type,id,draft);}catch(error){return formError(error);}
+    if(await saveBoardSettings(next,revision)){dialog.close();focusBoard(draft.id,type);toast(id?'보드 내용을 수정했습니다.':'새 보드를 추가했습니다.');}
+  });
+  if(addRole)requestAnimationFrame(()=>content.querySelector('.quick-role:last-child input')?.focus());
+}
+async function addBoardSlot(id){
+  if(!admin()||simulation||busy)return;
+  const found=findBoard(id);if(!found)return;
+  if(found.type==='office')return showBoardEditor(id,{addRole:true});
+  if(found.group.classes>=30)return toast('학년당 최대 30개 반입니다.',true);
+  const draft={...found.group,classes:found.group.classes+1};
+  if(await saveBoardSettings(settingsWithGroup(state.settings,'grade',id,draft),state.revision)){focusBoard(id,'grade');toast(`${draft.name} ${draft.classes}반을 추가했습니다.`);}
+}
+function deleteBoard(id){
+  if(!admin()||simulation||busy)return;
+  const found=findBoard(id);if(!found)return;
+  const revision=state.revision,next=settingsWithGroup(state.settings,found.type,id,null),stranded=membersInRemovedSlots(state.members,next);
+  openDialog('보드 삭제',`<p class="form-help"><b>${h(found.group.name)}</b> 보드와 안의 ${found.type==='grade'?'반':'직급'}을 삭제합니다.</p>${stranded.length?`<p class="admin-explainer">${stranded.length}명의 선생님이 배치되어 있습니다. ${h(stranded.map(m=>m.name).join(', '))} 선생님의 카드를 미배치 또는 다른 자리로 옮긴 뒤 삭제해 주세요.</p>`:'<p class="form-help">이 보드에 배치된 선생님이 없습니다.</p>'}${errorHtml()}<div class="dialog-actions"><button class="button" id="cancel-board-delete">${stranded.length?'닫기':'취소'}</button>${stranded.length?'':'<button class="button danger" id="confirm-board-delete">보드 삭제</button>'}</div>`);
+  $('#cancel-board-delete').addEventListener('click',closeDialog);
+  content.querySelector('#confirm-board-delete')?.addEventListener('click',async()=>{if(await saveBoardSettings(next,revision)){dialog.close();toast('보드를 삭제했습니다.');}});
+}
 
 function showAdmin(tab='members'){
   if(!admin()||simulation)return;
@@ -222,6 +319,7 @@ function renderSnapshots(){
 }
 
 $('#admin-button').addEventListener('click',()=>showAdmin());
+$('#add-board-button').addEventListener('click',()=>showBoardEditor());
 $('#account-button').addEventListener('click',showAccount);
 $('#refresh-button').addEventListener('click',()=>refresh());
 $('#reset-demo').addEventListener('click',()=>{openDialog('체험 보드 초기화','<p class="form-help">이 브라우저의 체험 회원과 배치안을 처음 상태로 되돌립니다.</p><div class="dialog-actions"><button id="cancel-reset" class="button">취소</button><button id="confirm-reset" class="button danger">체험 초기화</button></div>');$('#cancel-reset').addEventListener('click',closeDialog);$('#confirm-reset').addEventListener('click',resetDemo);});
