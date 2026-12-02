@@ -13,7 +13,7 @@ export async function request(action,payload={}) {
   } catch (_) {throw new ApiError('NETWORK','서버 응답을 확인하지 못했습니다. 새로고침으로 저장 결과를 확인한 뒤 다시 시도하세요.');}
   let result;
   try {result=await response.json();}catch(_){throw new ApiError('NETWORK','API 응답을 읽을 수 없습니다. Apps Script의 /exec 주소와 “모든 사용자” 배포 권한을 확인하세요.');}
-  if(!response.ok || !result.ok)throw new ApiError(result.error?.code||'SERVER',result.error?.message||'서버 요청에 실패했습니다.');
+  if(!response.ok || !result.ok){if(action==='teacherEntry'&&(result.error?.code==='UNAUTHORIZED'||String(result.error?.message).includes('지원하지 않는 요청')))throw new ApiError('ENTRY_SERVER_UPDATE','이름으로 입장 기능의 서버 갱신이 필요합니다. 관리자에게 알려주세요.');throw new ApiError(result.error?.code||'SERVER',result.error?.message||'서버 요청에 실패했습니다.');}
   return result.data;
 }
 export function demoSeed() {
@@ -24,10 +24,20 @@ export function demoSeed() {
 }
 function loadDemo(){try{const saved=JSON.parse(localStorage.getItem(DEMO_KEY));if(saved?.settings&&saved?.members)return saved;}catch(_){}return demoSeed();}
 function storeDemo(state){localStorage.setItem(DEMO_KEY,JSON.stringify(state));}
-export function resetDemo(){localStorage.removeItem(DEMO_KEY);sessionStorage.removeItem('jarimoeum-session-demo');location.reload();}
+export function resetDemo(){localStorage.removeItem(DEMO_KEY);localStorage.removeItem('jarimoeum-entry-v1-demo');sessionStorage.removeItem('jarimoeum-session-demo');sessionStorage.removeItem('jarimoeum-demo-auth');location.reload();}
 let sessions = new Map();
 function demoRequest(action,req){
   const state=loadDemo();
+  function issue(session){const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth',JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
+  if(action==='teacherEntry'){
+    const name=String(req.name||'').trim().normalize('NFC');if(!name||name.length>30||!/^[-_a-zA-Z0-9]{32,128}$/.test(req.deviceKey||''))throw new ApiError('ENTRY_INVALID','이름과 입장 정보를 확인하세요.');
+    const own=state.members.find(m=>m.demoEntryKey===req.deviceKey);if(own)return issue({role:'teacher',memberId:own.id});
+    if((state.deletedMembers||[]).some(m=>m.demoEntryKey===req.deviceKey))throw new ApiError('ENTRY_REMOVED','관리자가 삭제한 계정입니다. 관리자에게 문의하세요.');
+    const matches=state.members.filter(m=>m.name===name);let member=matches.length===1&&!matches[0].demoEntryKey?matches[0]:null;
+    if(!member&&matches.length&&!String(req.identityNote||'').trim())return {requiresIdentityNote:true,name,message:'같은 이름의 선생님이 이미 있습니다. 현재 맡고 계신 학년·반 또는 직급을 메모해 주세요. 관리자가 확인할 수 있습니다.'};
+    if(!member){if(!state.settings.accepting)throw new ApiError('CLOSED','희망 입력이 마감되어 새로 입장할 수 없습니다.');if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');const identityNote=matches.length?String(req.identityNote||'').trim():'';if(identityNote.length>100)throw new ApiError('ENTRY_INVALID','확인 메모는 100자 이내로 입력하세요.');member={id:crypto.randomUUID(),name,placement:null,note:'',identityNote,identityStatus:identityNote?'pending':'none',updatedAt:new Date().toISOString()};state.members.push(member);}
+    member.demoEntryKey=req.deviceKey;state.revision++;state.updatedAt=new Date().toISOString();storeDemo(state);return issue({role:'teacher',memberId:member.id});
+  }
   if(action==='login'){
     const admin=req.role==='admin';
     const member=state.members.find(m=>m.name===req.name?.trim()&&m.pin===req.password);
@@ -40,6 +50,7 @@ function demoRequest(action,req){
   let session=sessions.get(req.token);
   if(!session){try{const auth=JSON.parse(sessionStorage.getItem('jarimoeum-demo-auth'));if(auth?.token===req.token)session=auth.session;}catch(_){}}
   if(!session)throw new ApiError('UNAUTHORIZED','다시 로그인하세요.');
+  if(session.role==='teacher'&&!state.members.some(m=>m.id===session.memberId))throw new ApiError('UNAUTHORIZED','삭제된 계정입니다. 관리자에게 문의하세요.');
   if(action==='logout'){sessions.delete(req.token);sessionStorage.removeItem('jarimoeum-demo-auth');return {};}
   const admin=session.role==='admin';
   if(action==='getState')return view(state,session);
@@ -54,13 +65,22 @@ function demoRequest(action,req){
     if(!state.settings.accepting)throw new ApiError('CLOSED','현재 희망 입력이 마감되었습니다.');
     const m=member(session.memberId);m.note=String(req.note||'').trim().slice(0,200);
     if(req.pin){if(!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','비밀번호는 숫자 4자리입니다.');m.pin=req.pin;}
+    if(req.identityNote!==undefined){const note=String(req.identityNote).trim();if(note.length>100||m.identityStatus==='pending'&&!note)throw new ApiError('VALIDATION','현재 담당 메모를 1~100자로 입력하세요.');if(m.identityNote!==note){m.identityNote=note;m.identityStatus=note?'pending':'none';}}
   }else if(action==='createMembers'){
     const names=state.members.map(m=>m.name);
-    for(const m of req.members){if(!m.name||names.includes(m.name)||!/^\d{4}$/.test(m.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');names.push(m.name);}
+    for(const m of req.members){if(!m.name||names.includes(m.name)||m.pin&&!/^\d{4}$/.test(m.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');names.push(m.name);}
     state.members.push(...req.members.map(m=>({...m,id:crypto.randomUUID(),placement:null,note:'',updatedAt:new Date().toISOString()})));
   }else if(action==='editMember'){
-    if(!req.name||state.members.some(m=>m.id!==req.memberId&&m.name===req.name)||!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');
-    Object.assign(member(req.memberId),{name:req.name,pin:req.pin});
+    if(!req.name||member(req.memberId).name!==req.name&&state.members.some(m=>m.id!==req.memberId&&m.name===req.name)||req.pin&&!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');
+    member(req.memberId).name=req.name;if(req.pin)member(req.memberId).pin=req.pin;
+    if(req.note!==undefined)member(req.memberId).note=String(req.note).trim().slice(0,200);
+    if(req.placement!==undefined){slot(req.placement);member(req.memberId).placement=req.placement||null;}
+    if(req.identityNote!==undefined&&member(req.memberId).identityNote!==String(req.identityNote).trim()){member(req.memberId).identityNote=String(req.identityNote).trim().slice(0,100);member(req.memberId).identityStatus=req.identityNote?'pending':'none';}
+    if(req.identityReviewed!==undefined){const m=member(req.memberId);m.identityStatus=m.identityNote?(req.identityReviewed?'confirmed':'pending'):'none';if(req.identityReviewed&&m.identityNote)m.identityReviewedAt=new Date().toISOString();}
+  }else if(action==='reviewIdentity'){
+    const m=member(req.memberId);if(!m.identityNote)throw new ApiError('VALIDATION','확인할 메모가 없습니다.');m.identityStatus='confirmed';m.identityReviewedAt=new Date().toISOString();
+  }else if(action==='deleteMember'){
+    const removed=member(req.memberId);state.deletedMembers=state.deletedMembers||[];state.deletedMembers.push({...removed,deletedAt:new Date().toISOString()});state.deletedMembers=state.deletedMembers.slice(-200);state.members=state.members.filter(m=>m.id!==req.memberId);
   }else if(action==='saveSettings'){
     const ids=groups(req.settings).flatMap(g=>g.slots.map(s=>s.id));
     if(state.members.some(m=>!ids.includes(m.placement||'')))throw new ApiError('VALIDATION','선생님이 배치된 자리는 삭제할 수 없습니다. 먼저 카드를 미배치로 옮겨주세요.');
@@ -73,4 +93,4 @@ function demoRequest(action,req){
   state.revision++;state.updatedAt=new Date().toISOString();storeDemo(state);
   return view(state,session);
 }
-function view(state,session){const safe=copy(state);if(session.role!=='admin'){safe.members.forEach(m=>delete m.pin);safe.snapshots=[];}return safe;}
+function view(state,session){const safe=copy(state),counts=new Map(),ordinals=new Map();state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.schemaVersion=3;delete safe.deletedMembers;safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;ordinals.set(m.name,(ordinals.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinals.get(m.name)}`:m.name;if(session.role!=='admin'){delete m.pin;if(m.id!==session.memberId){delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});if(session.role!=='admin')safe.snapshots=[];return safe;}

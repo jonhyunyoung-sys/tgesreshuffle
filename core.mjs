@@ -1,11 +1,25 @@
 export const copy = value => JSON.parse(JSON.stringify(value));
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function classSlots(grade){
+  return grade.classSlots?copy(grade.classSlots):Array.from({length:grade.classes},(_,i)=>({id:`c${i+1}`,name:`${i+1}반`}));
+}
+export function resizeGrade(grade,count){
+  if(!Number.isInteger(count)||count<1||count>30)throw new Error('반 수는 1~30개로 설정하세요.');
+  if(!grade.classSlots)return {...copy(grade),classes:count};
+  const slots=classSlots(grade).slice(0,count);
+  while(slots.length<count){let n=1;while(slots.some(s=>s.name===`${n}반`))n++;slots.push({id:'c_'+crypto.randomUUID(),name:`${n}반`});}
+  return {...copy(grade),classes:count,classSlots:slots};
+}
+export function boardOrder(settings){
+  const ids=[...settings.grades,...settings.offices].map(g=>g.id);
+  return [...new Set([...(settings.boardOrder||[]).filter(id=>ids.includes(id)),...ids])];
+}
 export function groups(settings) {
-  return [
-    { id: 'waiting', name: '아직 고민 중', type: 'waiting', subtitle: '희망 자리를 천천히 골라주세요', slots: [{id: '', name: '미배치', capacity: null}] },
-    ...settings.grades.map(g => ({ id: g.id, name: g.name, type: 'grade', subtitle: `${g.classes}개 반 · 담임 희망`, slots: Array.from({length: g.classes}, (_, i) => ({id: `${g.id}:c${i+1}`, name: `${i+1}반`, capacity: 1})) })),
+  const boards=[
+    ...settings.grades.map(g => ({ id: g.id, name: g.name, type: 'grade', subtitle: `${g.classes}개 반 · 담임 희망`, slots: classSlots(g).map(s=>({id:`${g.id}:${s.id}`,name:s.name,capacity:1})) })),
     ...settings.offices.map(o => ({ id: o.id, name: o.name, type: 'office', subtitle: `${o.roles.reduce((s,r)=>s+r.capacity,0)}명 · 업무 희망`, slots: o.roles.map(r => ({id: `${o.id}:${r.id}`, name: r.name, capacity: r.capacity})) }))
   ];
+  return [{id:'waiting',name:'아직 고민 중',type:'waiting',subtitle:'희망 자리를 천천히 골라주세요',slots:[{id:'',name:'미배치',capacity:null}]},...boardOrder(settings).map(id=>boards.find(g=>g.id===id))];
 }
 export function slotLabel(settings, id) {
   for (const group of groups(settings)) {
@@ -38,15 +52,34 @@ export function settingsWithGroup(settings,type,id,group) {
     next[key].splice(index,1);
   }else if(index>=0){
     if(group.id!==id)throw new Error('기존 보드 ID는 변경할 수 없습니다.');
-    next[key][index]=copy(group);
+    next[key][index]=type==='grade'&&group.classSlots?resizeGrade(group,group.classes):copy(group);
   }else{
     if(id!==null)throw new Error('수정할 보드를 찾을 수 없습니다. 최신 보드를 다시 불러오세요.');
     if(next[key].length>=(type==='grade'?12:20))throw new Error(type==='grade'?'학년은 최대 12개입니다.':'교무실은 최대 20개입니다.');
     next[key].push(copy(group));
   }
+  if(next.boardOrder)next.boardOrder=boardOrder(next);
   return next;
 }
 export function membersInRemovedSlots(members,nextSettings) {
   const valid=new Set(groups(nextSettings).flatMap(g=>g.slots.map(s=>s.id)));
   return members.filter(member=>!valid.has(member.placement||''));
+}
+export function settingsWithSlot(settings,groupId,slotId,value){
+  const next=copy(settings),grade=next.grades.find(g=>g.id===groupId),office=next.offices.find(o=>o.id===groupId);
+  if(!grade&&!office)throw new Error('보드를 찾을 수 없습니다.');
+  const list=grade?classSlots(grade):office.roles;
+  const index=list.findIndex(s=>`${groupId}:${s.id}`===slotId);
+  if(index<0)throw new Error('반·직급을 찾을 수 없습니다.');
+  if(value===null){if(list.length<=1)throw new Error('마지막 반·직급은 보드 전체 삭제로 지워주세요.');list.splice(index,1);}
+  else{const name=String(value.name||'').trim();if(!name||name.length>30)throw new Error('이름은 1~30자로 입력하세요.');list[index].name=name;if(office){if(!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100)throw new Error('정원은 1~100명으로 설정하세요.');list[index].capacity=value.capacity;}}
+  if(grade){grade.classSlots=list;grade.classes=list.length;}else office.roles=list;
+  return next;
+}
+export function reorderBoard(settings,movingId,targetId,after=false){
+  const next=copy(settings),ids=boardOrder(settings);
+  if(!ids.includes(movingId)||!ids.includes(targetId))throw new Error('이동할 보드를 찾을 수 없습니다.');
+  if(movingId===targetId)return next;
+  ids.splice(ids.indexOf(movingId),1);ids.splice(ids.indexOf(targetId)+(after?1:0),0,movingId);next.boardOrder=ids;
+  return next;
 }

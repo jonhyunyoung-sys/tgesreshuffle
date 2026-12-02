@@ -1,0 +1,20 @@
+const memory=new Map();
+export const normalizeTeacherName=value=>String(value??'').trim().normalize('NFC');
+function readEntries(storage,key){
+  try{const parsed=JSON.parse(storage.getItem(key));if(Array.isArray(parsed))return parsed.filter(item=>typeof item?.name==='string'&&typeof item.key==='string'&&/^[A-Za-z0-9_-]{32,128}$/.test(item.key));}catch(_){}
+  return memory.get(key)||[];
+}
+function saveEntries(storage,key,entries){memory.set(key,entries);try{storage.setItem(key,JSON.stringify(entries));}catch(_){} }
+export function entryIdentity(name,storage,storageKey){
+  name=normalizeTeacherName(name);if(!name||name.length>30)throw new Error('이름을 1~30자로 입력하세요.');
+  const entries=readEntries(storage,storageKey),known=entries.find(item=>item.name===name);
+  if(known)return {...known};
+  const identity={name,key:crypto.randomUUID()+crypto.randomUUID(),memberId:null};
+  saveEntries(storage,storageKey,[...entries,identity].slice(-1000));return identity;
+}
+export function rememberEntry(enteredName,identity,member,storage,storageKey){
+  const entries=readEntries(storage,storageKey),names=[...new Set([normalizeTeacherName(enteredName),normalizeTeacherName(member.name)])];
+  const kept=entries.filter(item=>!names.includes(item.name));
+  for(const name of names)kept.push({name,key:identity.key,memberId:member.id});saveEntries(storage,storageKey,kept.slice(-1000));
+}
+export function newPersonIdentity(name){return {name:normalizeTeacherName(name),key:crypto.randomUUID()+crypto.randomUUID(),memberId:null};}

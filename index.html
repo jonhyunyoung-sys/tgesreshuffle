@@ -7,6 +7,7 @@
   <meta name="description" content="선생님의 희망을 모아 만드는 학년·업무 배치 보드">
   <title>자리모음 · 교사 희망 배치</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./accessibility.css">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <script src="./config.js" defer></script>
   <script type="module" src="./app.mjs"></script>
@@ -35,8 +36,12 @@
       <div class="tabs" role="group" aria-label="보기 필터"><button class="tab active" data-filter="all">전체 보드</button><button class="tab" data-filter="grade">학년·반</button><button class="tab" data-filter="office">교무실·직급</button></div>
       <div class="tools"><label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="선생님 이름 검색" aria-label="선생님 이름 검색"></label><button id="refresh-button" class="icon-button" title="새로고침" aria-label="새로고침">↻</button><button id="add-board-button" class="button" hidden><span class="add-symbol" aria-hidden="true">+</span>보드 추가</button><button id="admin-button" class="button" hidden>관리자 설정</button><button id="simulate-button" class="button primary" hidden><span aria-hidden="true">◇</span> 시뮬레이션</button></div>
     </section>
+    <section id="view-toolbar" class="view-toolbar" aria-label="화면 맞춤과 저장 도구" hidden>
+      <div class="view-tool-group"><label class="view-field">보드 보기<select id="board-layout"><option value="fit">화면 맞춤</option><option value="horizontal">가로 보드</option></select></label><div class="font-tools" role="group" aria-label="글씨 크기"><span>글씨 크기</span><button id="font-smaller" class="button" aria-label="글씨 작게">가−</button><output id="font-size-label" aria-live="polite">110%</output><button id="font-larger" class="button" aria-label="글씨 크게">가+</button></div></div>
+      <div class="view-tool-group"><button id="my-card-button" class="button" hidden>내 카드 찾기</button><button id="board-focus-button" class="button" aria-pressed="false">보드 크게 보기</button><button id="export-board-button" class="button">보드 저장·출력</button></div>
+    </section>
     <div class="board-caption"><span id="interaction-help">로그인하면 희망 위치를 입력할 수 있습니다.</span><span><i class="legend-dot"></i> 정원 초과 · 희망 중복 가능</span></div>
-    <section id="board" class="board" aria-label="교사 배치 보드" tabindex="-1"><div class="welcome-panel"><span class="welcome-icon" aria-hidden="true">▦</span><h2>새 학기, 함께 자리 잡아요.</h2><p>이름과 비밀번호로 로그인하면<br>전체 희망 배치 보드를 볼 수 있어요.</p><button id="welcome-login" class="button primary">보드 입장하기</button></div></section>
+    <section id="board" class="board" aria-label="교사 배치 보드" tabindex="-1"><div class="welcome-panel"><span class="welcome-icon" aria-hidden="true">▦</span><h2>새 학기, 함께 자리 잡아요.</h2><p>이름만 입력하면 보드에 입장할 수 있어요.</p><button id="welcome-login" class="button primary">이름으로 입장</button></div></section>
     <footer><span>자리모음 <span class="footer-dot">·</span> 선생님의 희망을 잇는 공간</span><span>카드 선택 후 위치 선택으로도 이동할 수 있어요.</span></footer>
   </main>
   <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-top"><div><span id="dialog-kicker" class="eyebrow">자리모음</span><h2 id="dialog-title"></h2></div><button id="close-dialog" class="icon-button" aria-label="닫기">×</button></div><div id="dialog-content"></div></dialog>
