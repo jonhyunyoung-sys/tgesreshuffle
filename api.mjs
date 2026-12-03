@@ -1,4 +1,5 @@
 import {copy,groups} from './core.mjs';
+import {applyAdminTransaction} from './admin-transaction.mjs';
 const DEMO_KEY = 'jarimoeum-demo-v1';
 export const isDemo = !window.APP_CONFIG?.apiUrl;
 export class ApiError extends Error {
@@ -13,7 +14,7 @@ export async function request(action,payload={}) {
   } catch (_) {throw new ApiError('NETWORK','서버 응답을 확인하지 못했습니다. 새로고침으로 저장 결과를 확인한 뒤 다시 시도하세요.');}
   let result;
   try {result=await response.json();}catch(_){throw new ApiError('NETWORK','API 응답을 읽을 수 없습니다. Apps Script의 /exec 주소와 “모든 사용자” 배포 권한을 확인하세요.');}
-  if(!response.ok || !result.ok){if(action==='teacherEntry'&&(result.error?.code==='UNAUTHORIZED'||String(result.error?.message).includes('지원하지 않는 요청')))throw new ApiError('ENTRY_SERVER_UPDATE','이름으로 입장 기능의 서버 갱신이 필요합니다. 관리자에게 알려주세요.');throw new ApiError(result.error?.code||'SERVER',result.error?.message||'서버 요청에 실패했습니다.');}
+  if(!response.ok || !result.ok){if(action==='teacherEntry'&&(result.error?.code==='UNAUTHORIZED'||String(result.error?.message).includes('지원하지 않는 요청')))throw new ApiError('ENTRY_SERVER_UPDATE','이름으로 입장 기능의 서버 갱신이 필요합니다. 관리자에게 알려주세요.');if(['saveSharing','adminSync'].includes(action)&&String(result.error?.message).includes('지원하지 않는 요청'))throw new ApiError('SERVER_UPDATE','관리자 반영·공개 설정을 위해 최신 Code.gs를 저장하고 현재 웹 앱 배포를 새 버전으로 갱신해 주세요. 임시 변경은 유지했습니다.');throw new ApiError(result.error?.code||'SERVER',result.error?.message||'서버 요청에 실패했습니다.');}
   return result.data;
 }
 export function demoSeed() {
@@ -54,6 +55,7 @@ function demoRequest(action,req){
   if(action==='logout'){sessions.delete(req.token);sessionStorage.removeItem('jarimoeum-demo-auth-'+req.token);return {};}
   const admin=session.role==='admin';
   if(action==='getState')return req.knownRevision===state.revision?{unchanged:true,revision:state.revision}:view(state,session);
+  if(action==='adminSync'){if(!admin)throw new ApiError('FORBIDDEN','관리자만 반영할 수 있습니다.');const updated=applyAdminTransaction(state,req.patch,req.batchId);if(updated.revision!==state.revision)storeDemo(updated);return view(updated,session);}
   if(action==='saveSharing'&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
   if(action==='teacherSync'){
     if(admin)throw new ApiError('FORBIDDEN','교사 계정으로 입장해 주세요.');
@@ -120,8 +122,8 @@ function demoRequest(action,req){
 function view(state,session){
   const safe=copy(state),admin=session.role==='admin',mode=['own','all','counts','shared'].includes(state.settings.teacherVisibility)?state.settings.teacherVisibility:'own',ids=Array.isArray(state.settings.teacherSharedMemberIds)?state.settings.teacherSharedMemberIds:[],allowed=mode==='shared'&&ids.includes(session.memberId),visibility=admin?'all':mode==='shared'?(allowed?'shared':'own'):mode,counts=new Map(),ordinal=new Map();
   const shown=state.members.filter(m=>admin||mode==='all'||m.id===session.memberId||allowed&&ids.includes(m.id));
-  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.schemaVersion=6;safe.visibility=visibility;delete safe.deletedMembers;if(!admin)delete safe.settings.teacherSharedMemberIds;
-  if(visibility!=='own'){safe.occupancy={};(visibility==='shared'?shown:state.members).forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});}else delete safe.occupancy;
+  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.schemaVersion=8;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;}
+  safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
   safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.pin;if(m.id!==session.memberId){delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }

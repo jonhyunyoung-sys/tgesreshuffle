@@ -1,12 +1,23 @@
 import {groups,escapeHtml as h,slotLabel} from './core.mjs';
-export const visibilityLabels={own:'자신 정보만 확인 가능',counts:'타인 인원수만 공개',all:'상호 정보 전체 공개',shared:'허용된 선생님끼리 공유'};
+export const visibilityLabels={own:'이름 비공개 · 신청 인원 공개',counts:'이름 비공개 · 신청 인원 공개',all:'상호 정보 전체 공개',shared:'지정 공유 · 전체 신청 인원 공개'};
+export function occupancyFor(state){return state.occupancy&&(state.occupancyScope==='all'||state.schemaVersion>=7||['all','counts'].includes(state.visibility))?state.occupancy:null;}
+export function slotOccupancy(state,slot){
+  const occupancy=occupancyFor(state);if(!occupancy)return null;
+  const raw=occupancy[slot.id]||0,total=Number.isFinite(raw)?Math.max(0,Math.floor(raw)):0;
+  return {total,over:slot.capacity!==null&&total>slot.capacity,filled:slot.capacity===null?null:Math.min(total,slot.capacity),percent:slot.capacity===null?null:Math.min(100,Math.round(total/slot.capacity*100))};
+}
 export function teacherBoardHtml(state,memberId,{saving=false}={}){
-  const all=state.visibility==='all'||state.visibility==='shared',counts=state.visibility==='counts'||all;
+  const all=state.visibility==='all'||state.visibility==='shared',counts=!!occupancyFor(state);
   const members=state.members.filter(m=>all||m.id===memberId),own=members.find(m=>m.id===memberId);
-  return groups(state.settings).map(group=>`<article class="column ${group.type}"><header class="column-head"><h2>${h(group.name)}</h2></header><div class="teacher-slots">${group.slots.map(slot=>{
-    const cards=members.filter(m=>(m.placement||'')===slot.id),total=counts?(state.occupancy?.[slot.id]||0):cards.length,mine=(own?.placement||'')===slot.id;
-    return `<section class="slot ${mine?'my-slot':''} ${slot.capacity!==null&&total>slot.capacity?'over':''}" data-slot="${h(slot.id)}"><div class="slot-header"><b>${h(slot.name)}</b>${counts?`<span class="slot-count">${total}${slot.capacity!==null?' / '+slot.capacity:''}명</span>`:''}</div>${cards.map(m=>m.id===memberId?`<button class="teacher-card mine own-card" data-own-card draggable="${state.settings.accepting&&!saving}" ${saving?'aria-busy="true"':''}><span class="teacher-name">${h(m.displayName||m.name)} <small class="my-badge">나</small></span><span class="card-note">${saving?'저장 중…':'끌어서 이동 · 눌러 위치 선택'}</span></button>`:`<div class="teacher-card peer-card"><span class="teacher-name">${h(m.displayName||m.name)}</span>${m.note?`<span class="card-note">${h(m.note)}</span>`:''}</div>`).join('')}${!cards.length?`<button class="slot-target" data-place="${h(slot.id)}" ${!state.settings.accepting||saving?'disabled':''} aria-label="${h(group.name+' '+slot.name)}으로 내 카드 이동">여기로 이동</button>`:''}${state.visibility==='counts'&&total-(mine?1:0)>0?`<p class="anonymous-count">다른 선생님 ${total-(mine?1:0)}명</p>`:''}</section>`;
-  }).join('')}</div></article>`).join('');
+  const warning=counts?'':'<p class="occupancy-update" role="status">전체 신청 인원을 확인하려면 관리자가 최신 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해야 합니다. 카드 이동은 계속 사용할 수 있습니다.</p>';
+  return warning+groups(state.settings).map(group=>{
+    const statistics=group.slots.map(slot=>slotOccupancy(state,slot)),capacity=group.slots.reduce((sum,s)=>sum+(s.capacity||0),0),total=counts?statistics.reduce((sum,s)=>sum+s.total,0):0,filled=counts?statistics.reduce((sum,s)=>sum+(s.filled||0),0):0;
+    const summary=counts?(capacity?`정원 ${filled} / ${capacity}명 채움 · 신청 ${total}명`:`미배치 ${total}명`):'전체 신청 인원 확인 필요';
+    return `<article class="column ${group.type}"><header class="column-head"><h2>${h(group.name)}</h2><p class="group-occupancy">${summary}</p></header><div class="teacher-slots">${group.slots.map(slot=>{
+      const cards=members.filter(m=>(m.placement||'')===slot.id),stats=slotOccupancy(state,slot),total=stats?.total||0,mine=(own?.placement||'')===slot.id,hidden=counts?Math.max(0,total-cards.length):0;
+      return `<section class="slot ${mine?'my-slot':''} ${stats?.over?'over':''}" data-slot="${h(slot.id)}"><div class="slot-header"><b>${h(slot.name)}</b>${counts?`<span class="slot-count">신청 ${total}${slot.capacity===null?'명':` / 정원 ${slot.capacity}명`}${stats.over?` · ${total-slot.capacity}명 초과`:''}</span>`:''}</div>${stats&&slot.capacity!==null?`<div class="occupancy-track ${stats.over?'over':''}" role="progressbar" aria-label="${h(group.name+' '+slot.name)} 정원 충원" aria-valuemin="0" aria-valuemax="${slot.capacity}" aria-valuenow="${stats.filled}" aria-valuetext="신청 ${total}명, 정원 ${slot.capacity}명${stats.over?', 중복 신청으로 정원 초과':''}"><span style="width:${stats.percent}%"></span></div>`:''}${cards.map(m=>m.id===memberId?`<button class="teacher-card mine own-card" data-own-card draggable="${state.settings.accepting&&!saving}" ${saving?'aria-busy="true"':''}><span class="teacher-name">${h(m.displayName||m.name)}</span></button>`:`<button type="button" class="teacher-card peer-card" data-peer-card="${h(m.id)}" aria-label="${h(m.displayName||m.name)} 정보 확인"><span class="teacher-name">${h(m.displayName||m.name)}</span></button>`).join('')}${hidden?`<p class="anonymous-count">이름 비공개 신청 ${hidden}명</p>`:''}${!mine?`<button class="slot-target" data-place="${h(slot.id)}" ${!state.settings.accepting||saving?'disabled':''} aria-label="${h(group.name+' '+slot.name)}으로 내 카드 이동, 중복 신청 가능">${total>0?'이 자리에도 희망 신청':'이 자리로 희망 신청'}</button>`:''}</section>`;
+    }).join('')}</div></article>`;
+  }).join('');
 }
 export function ownPlacementLabel(state,id){const own=state.members.find(m=>m.id===id);return slotLabel(state.settings,own?.placement);}
 export function optimisticPlacement(state,id,placement){

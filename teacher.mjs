@@ -2,7 +2,7 @@ import {TeacherDraft} from './teacher-draft.mjs';
 import {request,isDemo} from './api.mjs';
 import {entryIdentity,rememberEntry,normalizeTeacherName} from './teacher-entry.mjs';
 import {groups,escapeHtml as h} from './core.mjs';
-import {teacherBoardHtml,ownPlacementLabel,visibilityLabels} from './teacher-board.mjs';
+import {teacherBoardHtml,ownPlacementLabel,visibilityLabels,slotOccupancy} from './teacher-board.mjs';
 const $=s=>document.querySelector(s),dialog=$('#dialog');
 const sessionKey=`jarimoeum-teacher-session-v2-${isDemo?'demo':'live'}`,identityKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}`;
 const storage={getItem:k=>{try{return localStorage.getItem(k);}catch(_){return null;}},setItem:(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}}};
@@ -23,7 +23,7 @@ function render(){
   $('#saved-position').textContent='마지막 확인한 서버 위치: '+ownPlacementLabel(draft.server,own.id);
   $('#draft-status').textContent=draft.dirty?'미반영 변경 있음':'반영된 상태';$('#draft-status').classList.toggle('pending',draft.dirty);
   $('#save-status').textContent=saving?'서버에 반영하고 최신 자료를 받는 중…':message||(draft.dirty?'화면 안에서만 변경했습니다. 서버에 반영 버튼을 눌러 주세요.':'자동 통신을 하지 않습니다. 필요할 때 서버에 반영 버튼을 누르세요.');$('#save-status').classList.toggle('failed',uncertain);
-  $('#help').textContent=state.settings.accepting?'내 카드를 끌어 놓거나 위치 선택 버튼을 눌러 주세요.':'희망 입력이 마감되었습니다.';
+  $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 신청 인원은 마지막 서버 확인 자료에 내 임시 변경을 합산합니다.':'희망 입력이 마감되었습니다. 신청 인원은 마지막 서버 확인 기준입니다.';
   $('#choose').disabled=saving||reading||!state.settings.accepting;$('#account').disabled=saving||reading;$('#logout').disabled=saving||reading;$('#refresh').disabled=saving||reading;
   $('#apply').disabled=saving||reading;$('#reset-draft').disabled=saving||reading||!draft.dirty;
   $('#board').innerHTML=teacherBoardHtml(state,own.id,{saving:saving||reading});
@@ -80,7 +80,7 @@ async function apply(){
 }
 function choose(){
   if(!state||saving||reading)return;const own=state.members.find(m=>m.id===auth.session.memberId);
-  open('내 희망 위치',`<form id="move-form"><label class="field">학년·반 또는 교무실·직급<select name="placement">${groups(state.settings).map(g=>`<optgroup label="${h(g.name)}">${g.slots.map(s=>`<option value="${h(s.id)}" ${(own.placement||'')===s.id?'selected':''}>${h(g.name+' · '+s.name)}</option>`).join('')}</optgroup>`).join('')}</select></label><button class="button primary full" ${state.settings.accepting?'':'disabled'}>내 카드 이동</button></form>`);
+  open('내 희망 위치',`<form id="move-form"><label class="field">학년·반 또는 교무실·직급<select name="placement">${groups(state.settings).map(g=>`<optgroup label="${h(g.name)}">${g.slots.map(s=>`<option value="${h(s.id)}" ${(own.placement||'')===s.id?'selected':''}>${h(g.name+' · '+s.name+(slotOccupancy(state,s)?' · 신청 '+slotOccupancy(state,s).total+'명'+(s.capacity===null?'':' / 정원 '+s.capacity+'명'):''))}</option>`).join('')}</optgroup>`).join('')}</select></label><button class="button primary full" ${state.settings.accepting?'':'disabled'}>내 카드 이동</button></form>`);
   $('#move-form').onsubmit=e=>{e.preventDefault();move(new FormData(e.target).get('placement'));};
 }
 $('#entry-form').onsubmit=e=>{e.preventDefault();enter(new FormData(e.target).get('name'));};
@@ -95,7 +95,7 @@ $('#account').onclick=()=>{
   $('#profile-form').onsubmit=e=>{e.preventDefault();if(saving||reading)return;const data=new FormData(e.target),changes={note:data.get('note').trim()};if(data.has('identityNote'))changes.identityNote=data.get('identityNote').trim();draft.edit(changes);message='';uncertain=false;epoch++;dialog.close();render();};
 };
 $('#font-down').onclick=()=>{font=Math.max(100,font-10);storage.setItem('jarimoeum-teacher-font',font);render();};$('#font-up').onclick=()=>{font=Math.min(160,font+10);storage.setItem('jarimoeum-teacher-font',font);render();};
-$('#board').onclick=e=>{if(e.target.closest('[data-own-card]'))return choose();const target=e.target.closest('[data-place]');if(target)move(target.dataset.place);};
+$('#board').onclick=e=>{if(e.target.closest('[data-own-card]'))return choose();const peer=e.target.closest('[data-peer-card]');if(peer&&['all','shared'].includes(state.visibility)){const m=state.members.find(m=>m.id===peer.dataset.peerCard);if(m)open(m.displayName||m.name,`<p class="form-help">희망 위치: ${h(ownPlacementLabel(state,m.id))}</p><p class="peer-note">${h(m.note||'희망 메모가 없습니다.')}</p>`);return;}const target=e.target.closest('[data-place]');if(target)move(target.dataset.place);};
 let dragging=false;
 $('#board').addEventListener('dragstart',e=>{if(!e.target.closest('[data-own-card]')||saving||reading||!state.settings.accepting)return e.preventDefault();dragging=true;e.dataTransfer.setData('application/x-jarimoeum-own','own');e.dataTransfer.effectAllowed='move';});
 $('#board').addEventListener('dragover',e=>{if(dragging){const slot=e.target.closest('[data-slot]');if(slot){e.preventDefault();slot.classList.add('drag-over');}}});
