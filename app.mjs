@@ -82,6 +82,7 @@ function applyViewSettings(){
 function changeViewSettings(patch){viewSettings=normalizeViewSettings({...viewSettings,...patch});try{localStorage.setItem(viewKey,JSON.stringify(viewSettings));}catch(_){}applyViewSettings();}
 
 function render(){
+  $('#board-reference').hidden=!state||!admin()||!state.settings.referenceNotes;$('#board-reference-text').textContent=state&&admin()?state.settings.referenceNotes||'':'';
   applyViewSettings();
   $('#demo-banner').hidden=!isDemo;$('#mode-label').textContent=auth?(admin()?'관리자 모드':'교사 모드'):'우리 학교 희망 배치';
   $('#account-button').textContent=auth?(admin()?'관리자':state?.members.find(m=>m.id===auth.session.memberId)?.name||'내 계정'):'로그인';
@@ -122,7 +123,7 @@ function cardHtml(member){
   const mine=member.id===auth.session.memberId,changed=simulation&&simulation.original.members.find(m=>m.id===member.id)?.placement!==member.placement;
   const actions=admin()&&!simulation?`<div class="teacher-card-actions"><button class="board-icon" data-edit-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 수정" title="선생님 카드 수정">${pencilIcon}</button><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:mine&&!simulation?`<div class="teacher-card-actions"><button class="board-icon" data-edit-own-card aria-label="내 메모 수정" title="내 카드 수정">${pencilIcon}</button></div>`:'';
   const identity=(admin()||mine)&&member.identityNote?`<span class="identity-memo"><b>${member.identityStatus==='pending'?'담당 확인 대기':'현재 담당'}</b> ${h(member.identityNote)}</span>`:'';
-  return `<article class="teacher-card ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="card-avatar" aria-hidden="true">${h(member.name.slice(0,1))}</span><span class="teacher-name">${h(member.displayName||member.name)}${mine?'<small class="my-badge">나</small>':''}</span></span>${canMove(member)?'<span class="drag-handle" aria-hidden="true">⠿</span>':''}</span>${identity}${member.note?`<span class="card-note">${h(member.note)}</span>`:''}</button>${actions}</article>`;
+  return `<article class="teacher-card ${member.note?.includes('교육과정운영부장 희망')?'leadership-preference':' '} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="card-avatar" aria-hidden="true">${h(member.name.slice(0,1))}</span><span class="teacher-name">${h(member.displayName||member.name)}${mine?'<small class="my-badge">나</small>':''}</span></span>${canMove(member)?'<span class="drag-handle" aria-hidden="true">⠿</span>':''}</span>${identity}${member.note?`<span class="card-note">${h(member.note)}</span>`:''}</button>${actions}</article>`;
 }
 
 function showLogin(role='admin'){
