@@ -14,7 +14,7 @@ export function createDragScroll(board){
         const r=el.getBoundingClientRect(),dy=edgeVelocity(point.y,Math.max(0,r.top),Math.min(innerHeight,r.bottom))*factor,before=el.scrollTop;el.scrollTop+=dy;if(el.scrollTop!==before){scrolled=true;break;}
       }
       if(!scrolled)window.scrollBy(0,edgeVelocity(point.y,0,innerHeight)*factor);
-      const rect=board.getBoundingClientRect();if(board.scrollWidth>board.clientWidth)board.scrollLeft+=edgeVelocity(point.x,Math.max(0,rect.left),Math.min(innerWidth,rect.right))*factor;
+      const viewport=board.closest?.('.board-viewport'),horizontal=viewport?.scrollWidth>viewport?.clientWidth?viewport:board,rect=horizontal.getBoundingClientRect();if(horizontal.scrollWidth>horizontal.clientWidth)horizontal.scrollLeft+=edgeVelocity(point.x,Math.max(0,rect.left),Math.min(innerWidth,rect.right))*factor;
     }
     frame=requestAnimationFrame(tick);
   }

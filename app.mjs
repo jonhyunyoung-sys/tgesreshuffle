@@ -1,3 +1,5 @@
+import {createControlMenu} from './control-menu.mjs';
+import {createBoardZoom} from './board-zoom.mjs';
 import {normalizeSchoolCode,newSchoolCode,teacherLink} from './school-links.mjs';
 import {qrSvg,qrPng} from './qr.mjs';
 import {createScreenFit} from './screen-fit.mjs';
@@ -18,6 +20,9 @@ const sessionKey=`jarimoeum-admin-session-v2-${isDemo?'demo':'live'}`;
 let auth=null,state=null,adminDraft=null,busy=false,filter='all',search='',toastTimer;
 let boardDrag=null,inlineEditor=null;
 const screenFit=createScreenFit($('#board'),$('#board-viewport'),$('#screen-fit-status')),dragScroll=createDragScroll($('#board'));
+const controlMenu=createControlMenu($('#control-menu'),$('#control-toggle'),$('#control-close'));
+for(const selector of ['#board-reference','#demo-banner'])$('#control-menu .control-sheet-body').prepend($(selector));
+const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:screenFit.schedule,storageKey:'jarimoeum-zoom-admin'});
 let viewSettings=normalizeViewSettings(),viewKey=null;
 let currentTeacherIdentity=null;
 const entryStorageKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}`;
@@ -33,6 +38,7 @@ const uid=prefix=>prefix+'_'+crypto.randomUUID();
 
 function toast(message,error=false){if(!error&&adminDraft?.dirty&&!busy&&/저장|추가|삭제|수정|등록/.test(message))message='[미반영] '+message;clearTimeout(toastTimer);const el=$('#toast');el.textContent=message;el.hidden=false;el.classList.toggle('error',error);toastTimer=setTimeout(()=>{el.hidden=true;},6500);}
 function openDialog(title,html,{wide=false,kicker='자리모음'}={}){
+  controlMenu.close();
   $('#dialog-title').textContent=title;$('#dialog-kicker').textContent=kicker;content.innerHTML=html;dialog.classList.toggle('wide',wide);
   if(!dialog.open)dialog.showModal();
   requestAnimationFrame(()=>content.querySelector('input,select,textarea,button')?.focus());
@@ -62,7 +68,7 @@ function discardWorkspace(action){
 async function refresh(quiet=false,discard=false){
   if(!auth||busy||refreshing||boardDrag)return;
   if((adminDraft?.dirty||inlineDirty())&&!discard)return discardWorkspace(()=>refresh(quiet,true));
-  refreshing=true;busy=true;setBusy(true);const token=auth.token;
+  controlMenu.close();refreshing=true;busy=true;render();setBusy(true);const token=auth.token;
   try{const result=await request('getState',{token,fresh:true});if(auth?.token!==token)return;inlineEditor=null;adminDraft=new AdminDraft(result,(action,payload)=>request(action,{...payload,token:auth.token}));state=adminDraft.state;if(!quiet)toast('최신 서버 자료를 불러왔습니다.');}
   catch(error){formError(error);toast(error.message,true);}
   finally{busy=false;refreshing=false;setBusy(false);render();}
@@ -84,10 +90,12 @@ function applyViewSettings(){
   $('#board-focus-button').textContent=viewSettings.focus?'기본 화면으로':'보드 크게 보기';$('#board-focus-button').setAttribute('aria-pressed',String(viewSettings.focus));
   $('#view-toolbar').hidden=!state;$('#my-card-button').hidden=!state||admin()||!auth;
 }
-function changeViewSettings(patch){viewSettings=normalizeViewSettings({...viewSettings,...patch});try{localStorage.setItem(viewKey,JSON.stringify(viewSettings));}catch(_){}applyViewSettings();}
+function changeViewSettings(patch){if(patch.layout==='screen')boardZoom.set(1);viewSettings=normalizeViewSettings({...viewSettings,...patch});try{localStorage.setItem(viewKey,JSON.stringify(viewSettings));}catch(_){}applyViewSettings();}
 
 function render(){
   if(adminDraft)state=adminDraft.state;
+  document.body.classList.toggle('board-ready',!!state);controlMenu.update({ready:!!state,pending:!!adminDraft?.dirty||inlineDirty(),saving:busy});
+  $('#quick-status').textContent=state?`${state.members.length}명 · ${busy?'서버와 통신 중…':adminDraft?.dirty||inlineDirty()?'미반영 변경 있음 · 메뉴에서 반영':'관리자 임시 편집 · 메뉴에서 도구 열기'}`:'';$('#quick-status').dataset.status=adminDraft?.dirty||inlineDirty()?'pending':'saved';
   $('#board-reference').hidden=!state||!admin()||!state.settings.referenceNotes;$('#board-reference-text').textContent=state&&admin()?state.settings.referenceNotes||'':'';
   applyViewSettings();
   $('#demo-banner').hidden=!isDemo;$('#mode-label').textContent=auth?(state?.school?state.school.name+' · 관리자':'관리자 모드'):'학교 관리자 입장';
@@ -116,11 +124,11 @@ function render(){
     const editable=admin()&&group.type!=='waiting';
     const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="${h(group.name)} 선생님 카드 추가">👤+</button><button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'?'반 추가':'직급 추가'}">+</button><button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg></button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:admin()?`<div class="column-actions"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="고민 중 보드에 선생님 카드 추가">👤+</button></div>`:'';
     const grip=editable?`<button class="board-grip" data-order-board="${h(group.id)}" aria-label="${h(group.name)} 보드 순서 변경" title="끌어서 보드 순서 변경 · 클릭하여 위치 선택">⠿</button>`:'';
-    return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
+    return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls?`<details class="compact-board-actions"><summary aria-label="${h(group.name)} 관리 메뉴" title="보드 관리">⋯</summary>${controls}</details>`:''}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
       const allMembers=data.members.filter(m=>(m.placement||'')===slot.id),members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       const slotActions=editable?`<span class="slot-actions"><button class="board-icon" data-add-teacher="${h(slot.id)}" title="이 자리에 선생님 추가" aria-label="${h(slot.name)} 선생님 카드 추가">+</button><button class="board-icon" data-edit-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 수정" title="카드 수정">${pencilIcon}</button><button class="board-icon remove-board" data-delete-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 삭제" title="카드 삭제">×</button></span>`:admin()?`<span class="slot-actions"><button class="board-icon" data-add-teacher="" aria-label="고민 중에 선생님 카드 추가" title="선생님 카드 추가">+</button></span>`:'';
-      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
+      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions?`<details class="compact-slot-actions"><summary aria-label="${h(slot.name)} 관리 메뉴" title="자리 관리">⋯</summary>${slotActions}</details>`:''}</span></div>${members.length?members.map(m=>cardHtml(m)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
     }).join('')}</article>`;
   }).join('');
 }
@@ -128,8 +136,9 @@ function cardHtml(member){
   if(inlineEditor?.id===member.id)return `<article class="teacher-card is-editing" data-card-member="${h(member.id)}" data-color="${h(inlineEditor.values.adminColor)}" draggable="false">${inlineCardHtml(member,state.settings,inlineEditor.values,inlineEditor.error)}</article>`;
   const mine=member.id===auth.session.memberId,changed=adminDraft&&adminDraft.base.members.find(m=>m.id===member.id)?.placement!==member.placement;
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon" data-edit-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 수정" title="선생님 카드 수정">${pencilIcon}</button><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:mine?`<div class="teacher-card-actions"><button class="board-icon" data-edit-own-card aria-label="내 메모 수정" title="내 카드 수정">${pencilIcon}</button></div>`:'';
+  const compactActions=admin()?`<details class="compact-card-actions"><summary aria-label="${h(member.name)} 카드 메뉴" title="카드 수정·삭제">⋯</summary>${actions}</details>`:actions;
   const identity=(admin()||mine)&&member.identityNote?`<span class="identity-memo"><b>${member.identityStatus==='pending'?'담당 확인 대기':'현재 담당'}</b> ${h(member.identityNote)}</span>`:'';
-  return `<article class="teacher-card ${member.note?.includes('교육과정운영부장 희망')?'leadership-preference':' '} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${admin()?', 카드 바로 수정':canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="teacher-name">${h(member.displayName||member.name)}</span>${member.privateNote?'<span class="private-note-badge" title="개별 메모 있음" aria-label="개별 메모 있음"></span>':''}</span></span></button>${actions}</article>`;
+  return `<article class="teacher-card ${member.note?.includes('교육과정운영부장 희망')?'leadership-preference':' '} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${admin()?', 카드 바로 수정':canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="teacher-name">${h(member.displayName||member.name)}</span>${member.privateNote?'<span class="private-note-badge" title="개별 메모 있음" aria-label="개별 메모 있음"></span>':''}</span></span></button>${compactActions}</article>`;
 }
 
 function showLogin(mode='enter'){
@@ -225,12 +234,12 @@ function clearDragMarks(){document.querySelectorAll('.dragover,.board-drop-befor
 $('#board').addEventListener('dragstart',event=>{
   const header=event.target.closest('[data-board-drag]');
   if(header){
-    if(!admin()||busy||event.target.closest('.column-actions')||!requireCards()){event.preventDefault();return;}
+    if(!admin()||busy||event.target.closest('.column-actions,details')||!requireCards()){event.preventDefault();return;}
     dragScroll.start();boardDrag={id:header.dataset.boardDrag,revision:state.revision,settings:copy(state.settings)};
     event.dataTransfer.setData(BOARD_MIME,boardDrag.id);event.dataTransfer.effectAllowed='move';return;
   }
   const card=event.target.closest('[data-card-member]');
-  if(!card||card.classList.contains('is-editing')||event.target.closest('input,textarea,select,button:not(.card-main)')||event.target.closest('.teacher-card-actions')||!canMove(visible().members.find(m=>m.id===card.dataset.cardMember))){event.preventDefault();return;}
+  if(!card||card.classList.contains('is-editing')||event.target.closest('input,textarea,select,button:not(.card-main)')||event.target.closest('.teacher-card-actions,summary')||!canMove(visible().members.find(m=>m.id===card.dataset.cardMember))){event.preventDefault();return;}
   dragScroll.start();event.dataTransfer.setData('text/plain',card.dataset.cardMember);event.dataTransfer.effectAllowed='move';
 });
 $('#board').addEventListener('dragover',event=>{
@@ -256,7 +265,7 @@ function startSimulation(draft=null){
   mutate('moveBatch',{moves:draft.members.filter(m=>state.members.some(existing=>existing.id===m.id)).map(m=>({id:m.id,placement:m.placement||null}))});
 }
 async function applySimulation(){
-  if(busy||!adminDraft||!commitInline())return;if(!adminDraft.dirty){render();return;}busy=true;setBusy(true);
+  if(busy||!adminDraft||!commitInline())return;controlMenu.close();if(!adminDraft.dirty){render();return;}busy=true;render();setBusy(true);
   try{await adminDraft.sync();state=adminDraft.state;toast('서버 반영 완료 · 최신 보드를 불러왔습니다.');}
   catch(error){toast(error.message,true);}
   finally{busy=false;setBusy(false);render();}
@@ -508,7 +517,7 @@ $('#board').addEventListener('input',event=>{
   const form=event.target.closest('[data-inline-edit]');if(!form||!inlineEditor)return;
   const input=event.target;if(Object.hasOwn(inlineEditor.values,input.name))inlineEditor.values[input.name]=input.type==='checkbox'?input.checked:input.value;
   form.closest('[data-card-member]').dataset.color=inlineEditor.values.adminColor;
-  $('#apply-simulation').disabled=busy||!(adminDraft.dirty||inlineDirty());$('#reset-simulation').disabled=busy||!(adminDraft.dirty||inlineDirty());$('#undo-simulation').disabled=busy||!(adminDraft.history.length||inlineEditor);
+  controlMenu.update({ready:true,pending:adminDraft.dirty||inlineDirty(),saving:busy});$('#quick-status').textContent='미반영 변경 있음 · 메뉴에서 반영';$('#apply-simulation').disabled=busy||!(adminDraft.dirty||inlineDirty());$('#reset-simulation').disabled=busy||!(adminDraft.dirty||inlineDirty());$('#undo-simulation').disabled=busy||!(adminDraft.history.length||inlineEditor);
 });
 $('#board').addEventListener('submit',event=>{if(!event.target.matches('[data-inline-edit]'))return;event.preventDefault();if(!busy&&commitInline()){render();toast('카드에 임시 적용했습니다. 상단 반영을 눌러 저장하세요.');}});
 

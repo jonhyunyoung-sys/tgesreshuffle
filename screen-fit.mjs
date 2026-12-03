@@ -1,5 +1,5 @@
 // Evaluate real column heights, then choose the grid that gives the largest readable scale.
-export function chooseScreenLayout(heights,width,height,columnWidth=228,gap=12){
+export function chooseScreenLayout(heights,width,height,columnWidth=160,gap=8){
   let best={columns:1,width:columnWidth,height:0,scale:1};
   if(!heights.length)return best;
   for(let columns=1;columns<=heights.length;columns++){
@@ -11,17 +11,27 @@ export function chooseScreenLayout(heights,width,height,columnWidth=228,gap=12){
 }
 export function createScreenFit(board,viewport,output){
   let frame=0,observer,wasActive=false;
+  const canvas=board.parentElement;
+  const clearBoard=()=>{for(const key of ['width','transform','grid-template-columns','gap','padding','position','overflow'])board.style.removeProperty(key);};
   function run(){
     frame=0;const active=board.dataset.layout==='screen'&&!board.closest('[hidden]');document.body.classList.toggle('screen-overview',active);
     if(active&&!wasActive)window.scrollTo({top:0,left:0,behavior:'instant'});wasActive=active;
-    if(!active){for(const key of ['width','transform','grid-template-columns','gap','padding'])board.style.removeProperty(key);viewport.style.removeProperty('height');if(output)output.textContent='';return;}
-    const columnWidth=parseFloat(getComputedStyle(board).getPropertyValue('--board-column-width'))||228;
-    board.style.setProperty('grid-template-columns',`repeat(1, ${columnWidth}px)`,'important');board.style.width=columnWidth+'px';board.style.setProperty('gap','12px','important');board.style.padding='0';
-    const visual=window.visualViewport,windowBottom=visual?visual.height+visual.offsetTop:window.innerHeight;
+    clearBoard();canvas.style.removeProperty('width');canvas.style.removeProperty('height');
+    if(!document.body.classList.contains('board-ready')){viewport.style.removeProperty('height');if(output)output.textContent='';return;}
+    // Browser page zoom must not cause us to shrink the board in the opposite direction.
+    const visual=window.visualViewport,windowBottom=visual&&Math.abs(visual.scale-1)<.01?visual.height+visual.offsetTop:window.innerHeight;
     const available=Math.max(1,windowBottom-viewport.getBoundingClientRect().top-8);viewport.style.height=available+'px';
-    const heights=Array.from(board.children).map(el=>el.offsetHeight),layout=chooseScreenLayout(heights,viewport.clientWidth,available,columnWidth);
-    board.style.setProperty('grid-template-columns',`repeat(${layout.columns}, ${columnWidth}px)`,'important');board.style.width=layout.width+'px';board.style.transform=`scale(${layout.scale})`;
-    if(output)output.textContent=`전체 ${Math.round(layout.scale*100)}% · 글씨를 크게 보려면 ‘화면 맞춤’ 선택`;
+    const columnWidth=parseFloat(getComputedStyle(board).getPropertyValue('--board-column-width'))||160,zoom=Number(board.dataset.zoom)||1;let scale=zoom,naturalWidth=viewport.clientWidth,naturalHeight;
+    if(active){
+      board.style.setProperty('grid-template-columns',`repeat(1, ${columnWidth}px)`,'important');board.style.width=columnWidth+'px';board.style.setProperty('gap','8px','important');board.style.padding='0';
+      const inset=parseFloat(getComputedStyle(viewport).paddingBottom)||0;
+      const layout=chooseScreenLayout(Array.from(board.children).map(el=>el.offsetHeight),viewport.clientWidth,Math.max(1,available-inset),columnWidth);
+      naturalWidth=layout.width;scale=layout.scale*zoom;board.style.setProperty('grid-template-columns',`repeat(${layout.columns}, ${columnWidth}px)`,'important');board.style.width=naturalWidth+'px';
+      if(output)output.textContent=`전체 맞춤 ${Math.round(layout.scale*100)}% · 확대 ${Math.round(zoom*100)}%`;
+    }else{
+      board.style.width=naturalWidth+'px';if(board.dataset.layout==='horizontal'){naturalWidth=board.scrollWidth;board.style.width=naturalWidth+'px';board.style.overflow='visible';}if(output)output.textContent='두 손가락으로 확대·축소, 한 손가락으로 스크롤';
+    }
+    naturalHeight=board.offsetHeight;canvas.style.width=naturalWidth*scale+'px';canvas.style.height=naturalHeight*scale+'px';board.style.position='absolute';board.style.transform=`scale(${scale})`;
   }
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(run);};
   window.addEventListener('resize',schedule);window.visualViewport?.addEventListener('resize',schedule);
