@@ -1,3 +1,4 @@
+import {sharingFormHtml} from './sharing-ui.mjs';
 import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder} from './core.mjs';
 import {request,isDemo,resetDemo} from './api.mjs';
 import {rosterTemplate,readXlsx,XLSX_MIME} from './xlsx.mjs';
@@ -7,7 +8,7 @@ import {normalizeViewSettings,FONT_STEPS} from './view-settings.mjs';
 import {entryIdentity,rememberEntry,normalizeTeacherName} from './teacher-entry.mjs';
 
 const $=selector=>document.querySelector(selector);
-const sessionKey=`jarimoeum-session-${isDemo?'demo':'live'}`;
+const sessionKey=`jarimoeum-admin-session-v2-${isDemo?'demo':'live'}`;
 let auth=null,state=null,simulation=null,busy=false,filter='all',search='',toastTimer;
 let boardDrag=null;
 let viewSettings=normalizeViewSettings(),viewKey=null;
@@ -17,7 +18,7 @@ const entryStorage={getItem:key=>{try{return localStorage.getItem(key);}catch(_)
 const BOARD_MIME='application/x-jarimoeum-board';
 const pencilIcon='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg>';
 const dialog=$('#dialog'),content=$('#dialog-content');
-try{auth=JSON.parse(sessionStorage.getItem(sessionKey));}catch(_){}
+try{auth=JSON.parse(sessionStorage.getItem(sessionKey));if(auth?.session?.role!=='admin')auth=null;}catch(_){}
 const admin=()=>auth?.session.role==='admin';
 const visible=()=>simulation?.draft||state;
 const canMove=m=>!!m&&!!auth&&(admin()||m.id===auth.session.memberId&&state?.settings.accepting)&&!busy;
@@ -45,11 +46,13 @@ function clearAuth(){auth=null;state=null;simulation=null;currentTeacherIdentity
 function supportsNameEntry(){return isDemo||state?.schemaVersion>=3;}
 function requireNameEntry(){if(supportsNameEntry())return true;openDialog('이름 입장 기능 업데이트 필요','<p class="form-help">새 Code.gs를 Apps Script에 적용하고 기존 배포를 새 버전으로 갱신해 주세요. 갱신 후에는 교사가 이름만 입력하면 자동 등록·입장할 수 있습니다.</p><button class="button primary full" id="close-name-update">확인</button>');$('#close-name-update').addEventListener('click',closeDialog);return false;}
 
+let refreshing=false;
 async function refresh(quiet=false){
-  if(!auth||busy)return;
-  const token=auth.token;
-  try{const result=await request('getState',{token});if(auth?.token!==token)return;state=result;if(currentTeacherIdentity){const own=state.members.find(m=>m.id===auth.session.memberId);if(own)rememberEntry(currentTeacherIdentity.name,currentTeacherIdentity,own,entryStorage,entryStorageKey);}render();if(!quiet)toast('최신 배치를 불러왔습니다.');}
+  if(!auth||busy||refreshing||boardDrag||document.hidden)return;
+  refreshing=true;const token=auth.token,revision=state?.revision;
+  try{const result=await request('getState',{token,knownRevision:revision});if(auth?.token!==token||busy||state?.revision!==revision)return;if(result.unchanged)return;state=result;if(currentTeacherIdentity){const own=state.members.find(m=>m.id===auth.session.memberId);if(own)rememberEntry(currentTeacherIdentity.name,currentTeacherIdentity,own,entryStorage,entryStorageKey);}render();if(!quiet)toast('최신 배치를 불러왔습니다.');}
   catch(error){if(auth?.token!==token)return;if(error.code==='UNAUTHORIZED'){clearAuth();render();}if(!quiet)toast(error.message,true);else $('#sync-label').textContent='연결 확인 필요 · 새로고침해 주세요';}
+  finally{refreshing=false;}
 }
 async function mutate(action,payload,{revision=state?.revision}={}){
   if(busy)return false;
@@ -89,8 +92,9 @@ function render(){
   if(simulation){const changed=simulationChanges(simulation.original,simulation.draft).length;$('#simulation-description').textContent=`${changed}명 이동 · 실제 신청에는 영향을 주지 않습니다.${state.revision!==simulation.original.revision?' 최신 배치가 변경되어 적용할 수 없습니다.':''}`;$('#undo-simulation').disabled=!simulation.history.length;$('#apply-simulation').disabled=busy||!changed||state.revision!==simulation.original.revision;}
   if(!state){
     ['total','placed','waiting','conflict'].forEach(key=>{$(`#${key}-count`).innerHTML='—<small>'+ (key==='conflict'?'곳':'명')+'</small>';});
-    $('#board-title').textContent='교사 희망 배치 보드';$('#accepting-label').textContent='입장 후 확인';$('#sync-label').textContent='이름만 입력해 입장하세요';
-    $('#board').innerHTML='<div class="welcome-panel"><span class="welcome-icon" aria-hidden="true">▦</span><h2>새 학기, 함께 자리 잡아요.</h2><p>이름을 입력하면 바로 입장할 수 있어요.</p><form class="welcome-entry" id="welcome-entry-form"><label class="field">선생님 이름<input name="name" maxlength="30" autocomplete="name" placeholder="이름을 입력하세요" required></label><p class="form-error" role="alert"></p><button class="button primary full">이름으로 입장</button></form><p class="form-help">같은 이름이 있으면 현재 담당을 메모로 안내해 주세요.</p><button class="text-button" data-admin-login>관리자 로그인</button></div>';
+    $('#board-title').textContent='교사 희망 배치 보드';$('#accepting-label').textContent='입장 후 확인';$('#sync-label').textContent='관리자로 로그인해 주세요';
+    $('#board').innerHTML='<div class="welcome-panel"><h2>관리자 전용 보드</h2><p>전체 카드와 보드 설정을 관리합니다.</p><button class="button primary" data-admin-login>관리자 로그인</button><p><a href="./">선생님 페이지로 이동</a></p></div>';
+
     $('#interaction-help').textContent='로그인하면 희망 위치를 입력할 수 있습니다.';return;
   }
   const data=visible(),counts=metrics(data);
@@ -121,8 +125,9 @@ function cardHtml(member){
   return `<article class="teacher-card ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="card-avatar" aria-hidden="true">${h(member.name.slice(0,1))}</span><span class="teacher-name">${h(member.displayName||member.name)}${mine?'<small class="my-badge">나</small>':''}</span></span>${canMove(member)?'<span class="drag-handle" aria-hidden="true">⠿</span>':''}</span>${identity}${member.note?`<span class="card-note">${h(member.note)}</span>`:''}</button>${actions}</article>`;
 }
 
-function showLogin(role='teacher'){
-  openDialog('우리 학교 보드 입장',`<div class="login-tabs"><button class="${role==='teacher'?'active':''}" data-role="teacher">선생님 이름 입장</button><button class="${role==='admin'?'active':''}" data-role="admin">관리자 로그인</button></div><form id="login-form">${role==='teacher'?'<label class="field">이름<input name="name" autocomplete="name" maxlength="30" placeholder="이름을 입력하세요" required></label>':'<label class="field">관리자 비밀번호<input name="password" type="password" autocomplete="current-password" maxlength="200" required placeholder="관리자 비밀번호를 입력하세요"></label>'}${errorHtml()}<button class="button primary full" type="submit">${role==='teacher'?'이름으로 입장':'관리자 로그인'}</button></form><p class="form-help">${role==='teacher'?'사전 명단 등록 없이 이름만 입력하면 입장합니다. 같은 이름이 이미 있으면 현재 맡은 학년·반 또는 직급을 메모해 주세요.':'관리자는 기존 관리자 비밀번호로 로그인합니다.'}</p>${isDemo&&role==='admin'?'<div class="demo-hint">체험용 관리자 비밀번호 <code>demo-admin-2027</code></div>':''}`);
+function showLogin(role='admin'){
+  role='admin';
+  openDialog('관리자 로그인',`<p class="form-help">보드 구성·전체 배치·공개 범위는 관리자 페이지에서 관리합니다.</p><form id="login-form"><label class="field">관리자 비밀번호<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label>${errorHtml()}<button class="button primary full">관리자 로그인</button></form><p class="form-help"><a href="./">선생님 페이지로 이동</a></p>${isDemo?'<p class="demo-hint">체험 관리자 비밀번호: demo-admin-2027</p>':''}`);
   content.querySelectorAll('[data-role]').forEach(el=>el.addEventListener('click',()=>showLogin(el.dataset.role)));
   $('#login-form').addEventListener('submit',async event=>{
     event.preventDefault();if(busy)return;
@@ -141,7 +146,7 @@ async function submitTeacherEntry(value,{identity=null,identityNote='',errorElem
     result=await request('teacherEntry',{name,deviceKey:pending.key,...(identityNote?{identityNote}:{} )});
     if(!result.requiresIdentityNote){saveAuth(result);simulation=null;currentTeacherIdentity=pending;const own=state.members.find(m=>m.id===auth.session.memberId);rememberEntry(name,pending,own,entryStorage,entryStorageKey);success=true;dialog.close();}
   }catch(error){if(errorElement?.isConnected)errorElement.textContent=error.message;else toast(error.message,true);}
-  finally{busy=false;setBusy(false);if(success){render();toast('이름으로 입장했습니다. 내 희망 자리를 골라주세요.');}else if(!state)$('#sync-label').textContent='이름만 입력해 입장하세요';}
+  finally{busy=false;setBusy(false);if(success){render();toast('이름으로 입장했습니다. 내 희망 자리를 골라주세요.');}else if(!state)$('#sync-label').textContent='관리자로 로그인해 주세요';}
   if(result?.requiresIdentityNote)showDuplicateEntry(name,pending,result.message);
 }
 function showDuplicateEntry(name,identity,message){
@@ -157,8 +162,8 @@ async function logout(){
 function showAccount(){
   if(!auth)return showLogin();
   if(admin()){
-    openDialog('관리자 계정',`<p class="form-help">학년·교무실 구성과 회원을 관리하고, 모든 선생님의 카드를 이동할 수 있습니다.</p>${simulation?'<p class="admin-explainer">시뮬레이션을 종료한 뒤 다른 계정으로 전환하세요.</p>':'<div class="dialog-actions"><button id="switch-account" class="button">교사로 로그인</button><button id="logout" class="button">로그아웃</button></div>'}`);
-    content.querySelector('#switch-account')?.addEventListener('click',logout);content.querySelector('#logout')?.addEventListener('click',logout);return;
+    openDialog('관리자 계정',`<p class="form-help">학년·교무실 구성과 회원을 관리하고, 모든 선생님의 카드를 이동할 수 있습니다.</p>${simulation?'<p class="admin-explainer">시뮬레이션을 종료한 뒤 다른 계정으로 전환하세요.</p>':'<div class="dialog-actions"><button id="switch-account" class="button">선생님 페이지 열기</button><button id="logout" class="button">로그아웃</button></div>'}`);
+    content.querySelector('#switch-account')?.addEventListener('click',()=>location.assign('./'));content.querySelector('#logout')?.addEventListener('click',logout);return;
   }
   const own=state.members.find(m=>m.id===auth.session.memberId);
   openDialog(`${own.displayName||own.name} 선생님`, `<p class="form-help">현재 희망: <b>${h(slotLabel(state.settings,own.placement))}</b></p><form id="profile-form"><label class="field">희망 메모<textarea name="note" maxlength="200" ${state.settings.accepting?'':'disabled'} placeholder="함께 참고할 희망 사항을 적어주세요">${h(own.note)}</textarea></label>${own.identityNote||own.sameNameCount>1?`<label class="field">현재 맡은 학년·반 또는 직급<input name="identityNote" maxlength="100" value="${h(own.identityNote||'')}" ${state.settings.accepting?'':'disabled'} ${own.identityStatus==='pending'?'required':''}></label><p class="form-help">동명이인 확인 메모는 본인과 관리자에게만 표시됩니다.</p>`:''}${errorHtml()}<div class="dialog-actions"><button type="button" id="logout" class="button">나가기</button><button class="button primary" ${state.settings.accepting?'':'disabled'}>저장</button></div></form>`);
@@ -392,9 +397,9 @@ function deleteBoard(id){
 
 function showAdmin(tab='members'){
   if(!admin()||simulation)return;
-  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
+  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='sharing'?'active':''}" data-admin-tab="sharing">교사 공개 설정</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
   content.querySelectorAll('[data-admin-tab]').forEach(el=>el.addEventListener('click',()=>showAdmin(el.dataset.adminTab)));
-  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else renderSnapshots();
+  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else renderSnapshots();
 }
 function renderMembers(){
   const pending=state.members.filter(m=>m.identityStatus==='pending');
@@ -477,9 +482,24 @@ function editMember(id,{fromCard=false}={}){
   $('#edit-member').addEventListener('submit',async e=>{e.preventDefault();const form=new FormData(e.target),payload={memberId:id,name:form.get('name').trim(),identityNote:form.get('identityNote'),identityReviewed:form.has('identityReviewed')};if(enhanced){payload.note=form.get('note');payload.placement=form.get('placement')||null;}if(await mutate('editMember',payload,{revision})){if(fromCard)dialog.close();else showAdmin();toast('회원 정보를 저장했습니다.');}});
 }
 
+function renderSharing(){
+  $('#admin-panel').innerHTML=sharingFormHtml(state);let revision=state.revision;
+  const form=$('#sharing-form'),people=Array.from(form.querySelectorAll('[data-sharing-person]'));
+  const update=()=>{const mode=form.querySelector('[name="mode"]:checked')?.value;$('#sharing-members').hidden=mode!=='shared';$('#sharing-count').textContent=`공유 허용 ${form.querySelectorAll('[name="sharedMember"]:checked').length}명`;};
+  form.addEventListener('change',update);
+  $('#sharing-search').addEventListener('input',event=>{const query=event.target.value.trim().toLocaleLowerCase();people.forEach(person=>person.hidden=!person.dataset.search.includes(query));});
+  for(const [selector,checked] of [['#sharing-select',true],['#sharing-clear',false]])$(selector).addEventListener('click',()=>{people.filter(person=>!person.hidden).forEach(person=>person.querySelector('input').checked=checked);update();});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();if(state.schemaVersion<6)return formError(new Error('지정 공유를 사용하려면 최신 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해 주세요.'));
+    const data=new FormData(form),payload={teacherVisibility:data.get('mode'),teacherSharedMemberIds:data.getAll('sharedMember')};
+    if(await mutate('saveSharing',payload,{revision})){showAdmin('sharing');toast('교사 공개 설정을 저장했습니다.');}else revision=state?.revision??revision;
+  });update();
+}
+
 function renderSettings(){
   const draft=copy(state.settings),revision=state.revision;
-  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 선생님이 있는 반·직급은 카드를 미배치로 옮긴 뒤 삭제하세요.</p><div class="section-title"><h3>학년별 반 수</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">학년명 / 반 수</p><div id="grade-rows"></div><div class="section-title"><h3>교무실 <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 저장</button></div></form>`;
+  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 선생님이 있는 반·직급은 카드를 미배치로 옮긴 뒤 삭제하세요.</p><p class="admin-explainer">교사 보드의 공개 범위와 공유할 선생님은 <button type="button" class="text-button" id="open-sharing-settings">교사 공개 설정</button>에서 관리합니다.</p><div class="section-title"><h3>학년별 반 수</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">학년명 / 반 수</p><div id="grade-rows"></div><div class="section-title"><h3>교무실 <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 저장</button></div></form>`;
+  $('#open-sharing-settings').addEventListener('click',()=>showAdmin('sharing'));
   function drawRows(){
     $('#grade-rows').innerHTML=draft.grades.map((g,i)=>`<div class="grade-row"><input aria-label="${i+1}번째 학년명" data-grade-name="${i}" value="${h(g.name)}" maxlength="20" required><input aria-label="${h(g.name)} 반 수" data-grade-count="${i}" type="number" min="1" max="30" value="${g.classes}" required><button type="button" class="icon-button" data-remove-grade="${i}" aria-label="${h(g.name)} 삭제">×</button></div>`).join('');
     $('#office-total').textContent=`${draft.offices.length}개`;
@@ -502,7 +522,7 @@ function renderSettings(){
     else if(button.dataset.removeRole!==undefined){const [i,j]=button.dataset.removeRole.split(',').map(Number);if(draft.offices[i].roles.length===1)return toast('교무실에 직급이 하나 이상 있어야 합니다.',true);draft.offices[i].roles.splice(j,1);}
     drawRows();
   });
-  $('#settings-form').addEventListener('submit',async event=>{event.preventDefault();syncRows();draft.title=$('#setting-title').value.trim();draft.year=Number($('#setting-year').value);draft.accepting=$('#setting-accepting').checked;try{draft.grades=draft.grades.map(g=>resizeGrade(g,g.classes));if(draft.boardOrder)draft.boardOrder=boardOrder(draft);}catch(error){return formError(error);}if(await saveBoardSettings(draft,revision)){showAdmin('settings');toast('자리 구성을 저장했습니다.');}});
+  $('#settings-form').addEventListener('submit',async event=>{event.preventDefault();syncRows();draft.title=$('#setting-title').value.trim();draft.year=Number($('#setting-year').value);draft.accepting=$('#setting-accepting').checked;if(state.schemaVersion<4)return formError(new Error('공개 범위 설정을 위해 새 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해 주세요.'));try{draft.grades=draft.grades.map(g=>resizeGrade(g,g.classes));if(draft.boardOrder)draft.boardOrder=boardOrder(draft);}catch(error){return formError(error);}if(await saveBoardSettings(draft,revision)){showAdmin('settings');toast('자리 구성을 저장했습니다.');}});
 }
 function renderSnapshots(){
   $('#admin-panel').innerHTML=`<h3>현재 배치 저장</h3><p class="form-help">현재 실제 배치를 이름 붙여 보관합니다. 최근 10개가 서버에 저장됩니다. 불러오면 시뮬레이션에서 먼저 검토할 수 있습니다.</p><form id="snapshot-form"><div class="save-snapshot-row"><input name="name" aria-label="배치안 이름" placeholder="예: 1차 협의 전 배치" maxlength="40" required><button class="button primary">현재 배치 저장</button></div>${errorHtml()}</form><h3>저장한 배치안</h3><div class="snapshot-list">${state.snapshots.length?state.snapshots.map(s=>`<div class="snapshot"><div><b>${h(s.name)}</b><p>${new Date(s.createdAt).toLocaleString('ko-KR')} · ${s.placements.length}명</p></div><button class="button" data-load-snapshot="${h(s.id)}">시뮬레이션으로 불러오기</button></div>`).join(''):'<p class="form-help">아직 저장한 배치안이 없습니다.</p>'}</div>`;
