@@ -1,12 +1,13 @@
+import {CARD_COLORS} from './inline-card.mjs';
 import {copy,groups} from './core.mjs';
-const fields=['name','placement','note','identityNote','identityStatus','identityReviewedAt'];
+const fields=['name','placement','note','privateNote','adminColor','identityNote','identityStatus','identityReviewedAt'];
 const value=(m,key)=>key==='placement'||key==='identityReviewedAt'?(m[key]||null):key==='identityStatus'?(m[key]||'none'):(m[key]||'');
 const editable=m=>Object.fromEntries(fields.map(key=>[key,value(m,key)]));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function member(state,id){const m=state.members.find(m=>m.id===id);if(!m)throw new Error('선생님 카드를 찾을 수 없습니다.');return m;}
 function validate(state){
   const slots=new Set(groups(state.settings).flatMap(g=>g.slots.map(s=>s.id)));if(state.members.length>1000)throw new Error('선생님은 최대 1,000명입니다.');
-  for(const m of state.members){if(!m.name||m.name.length>30||m.note?.length>200||m.identityNote?.length>100)throw new Error('이름과 메모 길이를 확인하세요.');if(!slots.has(m.placement||''))throw new Error('선생님이 있는 자리는 먼저 카드를 옮긴 뒤 삭제하세요.');}
+  for(const m of state.members){if(!m.name||m.name.length>30||m.note?.length>200||m.identityNote?.length>100||m.privateNote?.length>1000||!CARD_COLORS.some(c=>c.value===(m.adminColor||'')))throw new Error('이름과 메모 길이를 확인하세요.');if(!slots.has(m.placement||''))throw new Error('선생님이 있는 자리는 먼저 카드를 옮긴 뒤 삭제하세요.');}
 }
 export function adminPatch(base,draft){
   const before=new Map(base.members.map(m=>[m.id,m])),after=new Map(draft.members.map(m=>[m.id,m])),patch={create:[],update:[],remove:[]};
@@ -28,10 +29,10 @@ export class AdminDraft{
     else if(action==='moveBatch'){for(const move of req.moves)member(next,move.id).placement=move.placement||null;}
     else if(action==='createMembers'){
       if(!Array.isArray(req.members)||!req.members.length||req.members.length>200)throw new Error('한 번에 1~200명을 추가하세요.');
-      for(const input of req.members){const name=String(input.name||'').trim().normalize('NFC');if(next.members.some(m=>m.name===name))throw new Error(name+' 이름이 이미 있습니다. 기존 카드를 확인하세요.');next.members.push({id:input.id||crypto.randomUUID(),name,placement:input.placement||null,note:input.note||'',identityNote:input.identityNote||'',identityStatus:'none',updatedAt:now});}
+      for(const input of req.members){const name=String(input.name||'').trim().normalize('NFC');if(next.members.some(m=>m.name===name))throw new Error(name+' 이름이 이미 있습니다. 기존 카드를 확인하세요.');next.members.push({id:input.id||crypto.randomUUID(),name,placement:input.placement||null,note:input.note||'',privateNote:'',adminColor:input.adminColor||'',identityNote:input.identityNote||'',identityStatus:'none',updatedAt:now});}
     }else if(action==='editMember'){
       const m=member(next,req.memberId),name=String(req.name||'').trim().normalize('NFC');if(name!==m.name&&next.members.some(other=>other.id!==m.id&&other.name===name))throw new Error('이름이 중복됩니다.');m.name=name;
-      for(const key of ['placement','note','identityNote'])if(Object.hasOwn(req,key)){if(key==='identityNote'&&m.identityNote!==req[key])m.identityStatus=req[key]?'pending':'none';m[key]=req[key];}
+      for(const key of ['placement','note','identityNote','adminColor'])if(Object.hasOwn(req,key)){if(key==='identityNote'&&m.identityNote!==req[key])m.identityStatus=req[key]?'pending':'none';m[key]=req[key];}
       if(Object.hasOwn(req,'identityReviewed')){m.identityStatus=m.identityNote?(req.identityReviewed?'confirmed':'pending'):'none';m.identityReviewedAt=req.identityReviewed&&m.identityNote?now:null;}
     }else if(action==='deleteMember'){member(next,req.memberId);next.members=next.members.filter(m=>m.id!==req.memberId);if(next.settings.teacherSharedMemberIds)next.settings.teacherSharedMemberIds=next.settings.teacherSharedMemberIds.filter(id=>id!==req.memberId);}
     else if(action==='saveSettings')next.settings=copy(req.settings);
@@ -45,6 +46,6 @@ export class AdminDraft{
   reset(){if(this.pending)return;this.state=copy(this.base);this.history=[];this.batchId=null;}
   async sync(){
     if(this.pending)return false;this.pending=true;
-    try{if(this.base.schemaVersion<8){const latest=await this.send('getState',{fresh:true});if(!(latest?.schemaVersion>=8))throw new Error('관리자 일괄 반영을 위해 최신 Code.gs를 저장하고 현재 웹 앱 배포를 새 버전으로 갱신해 주세요. 임시 변경은 유지했습니다.');this.base.schemaVersion=latest.schemaVersion;this.state.schemaVersion=latest.schemaVersion;}this.batchId||=crypto.randomUUID();const result=await this.send('adminSync',{batchId:this.batchId,patch:this.patch});this.replace(result);return true;}finally{this.pending=false;}
+    try{if(this.base.schemaVersion<9){const latest=await this.send('getState',{fresh:true});if(!(latest?.schemaVersion>=9))throw new Error('관리자 일괄 반영을 위해 최신 Code.gs를 저장하고 현재 웹 앱 배포를 새 버전으로 갱신해 주세요. 임시 변경은 유지했습니다.');this.base.schemaVersion=latest.schemaVersion;this.state.schemaVersion=latest.schemaVersion;}this.batchId||=crypto.randomUUID();const result=await this.send('adminSync',{batchId:this.batchId,patch:this.patch});this.replace(result);return true;}finally{this.pending=false;}
   }
 }

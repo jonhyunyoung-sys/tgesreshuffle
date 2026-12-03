@@ -6,17 +6,19 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./accessibility.css"><link rel="stylesheet" href="./teacher.css">
   <script src="./config.js" defer></script><script type="module" src="./teacher.mjs"></script>
+<link rel="stylesheet" href="./board-enhancements.css">
 </head>
 <body class="teacher-page">
   <a class="skip-link" href="#board">배치 보드로 건너뛰기</a>
   <header class="topbar"><a class="brand" href="./">▦ 자리모음 <small>선생님 보드</small></a><div class="top-actions"><button id="account" class="button" hidden>내 메모</button><button id="logout" class="button subtle" hidden>나가기</button></div></header>
   <main>
-    <section id="entry" class="teacher-entry"><h1>새 학기, 나의 자리</h1><p>이름을 입력하고 희망 자리를 골라주세요.</p><form id="entry-form"><label class="field">선생님 이름<input name="name" autocomplete="name" maxlength="30" placeholder="이름을 입력하세요" required></label><p class="form-error" role="alert"></p><button class="button primary full">이름으로 입장</button></form><a class="admin-link" href="./admin.html">관리자 페이지</a></section>
+    <section id="entry" class="teacher-entry"><h1 id="entry-title">새 학기, 나의 자리</h1><p id="entry-intro">이름을 입력하고 희망 자리를 골라주세요.</p><form id="entry-form"><label class="field">선생님 이름<input name="name" autocomplete="name" maxlength="30" placeholder="이름을 입력하세요" required></label><p class="form-error" role="alert"></p><button class="button primary full">이름으로 입장</button></form><a class="admin-link" href="./admin.html">관리자 페이지</a></section>
     <section id="workspace" hidden>
       <div class="teacher-heading"><div><p class="eyebrow">선생님 희망 배치</p><h1 id="title"></h1></div><span id="visibility" class="status-pill"></span></div>
       <section class="my-position" aria-label="내 카드 위치"><div><span id="my-name"></span><strong id="my-position"></strong><small id="saved-position"></small><span id="draft-status" class="identity-badge"></span><span id="save-status" role="status" aria-live="polite"></span></div><div class="button-group"><button id="apply" class="button primary">서버에 반영 · 최신 자료 받기</button><button id="reset-draft" class="button" disabled>변경 취소</button><button id="choose" class="button primary">희망 위치 선택</button><button id="find-me" class="button">내 카드 찾기</button></div></section>
-      <div class="teacher-tools"><span id="help"></span><div class="button-group"><button id="font-down" class="button" aria-label="글씨 작게">가−</button><button id="font-up" class="button" aria-label="글씨 크게">가+</button><button id="refresh" class="button">서버 자료만 불러오기</button></div></div>
-      <section id="board" class="board teacher-board" data-layout="fit" tabindex="-1" aria-label="희망 배치 보드"></section>
+      <p id="private-memo-notice" class="privacy-notice">개별 메모는 작성자 본인과 관리자만 볼 수 있으며 다른 선생님에게 공개되지 않습니다.</p><details id="private-memo-panel" class="private-memo"><summary>개별 메모 · 관리자만 확인</summary><label class="field" for="private-memo">관리자에게 전할 개별 메모<textarea id="private-memo" maxlength="1000" aria-describedby="private-memo-notice private-memo-save" placeholder="관리자에게 전달할 내용을 작성하세요."></textarea></label><small id="private-memo-save">입력 중에는 이 화면에만 보관됩니다. ‘서버에 반영’을 눌러야 저장됩니다.</small></details>
+      <div class="teacher-tools"><span id="help"></span><div class="button-group"><label class="view-field">보드 보기<select id="teacher-layout"><option value="fit">화면 맞춤</option><option value="screen">전체 한 화면</option></select></label><output id="screen-fit-status" class="screen-fit-status" aria-live="polite"></output><button id="font-down" class="button" aria-label="글씨 작게">가−</button><button id="font-up" class="button" aria-label="글씨 크게">가+</button><button id="refresh" class="button">서버 자료만 불러오기</button></div></div>
+      <div id="board-viewport" class="board-viewport"><section id="board" class="board teacher-board" data-layout="fit" tabindex="-1" aria-label="희망 배치 보드"></section></div>
       <p class="teacher-footnote">카드 이동과 메모 편집은 화면 안에서만 적용됩니다. 서버에 반영 버튼을 눌러야 관리자에게 전달됩니다. 다른 선생님의 신청은 관리자 공개 설정에 따라 표시됩니다.</p>
     </section>
   </main>
