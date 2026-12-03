@@ -21,27 +21,31 @@ let auth=null,state=null,saving=false,entering=false,reading=false,uncertain=fal
 try{const saved=JSON.parse(sessionStorage.getItem(sessionKey));if(saved?.session?.role==='teacher'&&(saved.session.schoolId||'legacy')===scope)auth=saved;const value=Number(storage.getItem('jarimoeum-teacher-font'));if(value>=100&&value<=160)font=value;}catch(_){}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,6500);}
 function clearAuth(){epoch++;auth=null;state=null;draft=null;uncertain=false;try{sessionStorage.removeItem(sessionKey);}catch(_){}dialog.close();render();}
-function open(title,body){controlMenu.close();$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;if(!dialog.open)dialog.showModal();requestAnimationFrame(()=>$('#dialog-body').querySelector('input,select,textarea,button')?.focus());}
+function releasePanel(){const panel=$('#dialog-body [data-teacher-panel]');if(panel)$('#teacher-panel-store').append(panel);}
+function open(title,body){controlMenu.close();releasePanel();$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;if(!dialog.open)dialog.showModal();$('#dialog-title').focus({preventScroll:true});}
+function openPanel(title,id){open(title,'');$('#dialog-body').append($('#'+id));}
+dialog.addEventListener('close',releasePanel);
+function updateStatus(){
+  if(!draft)return;const pending=draft.dirty;
+  $('#draft-status').textContent=pending?'미저장':'저장됨';$('#draft-status').classList.toggle('pending',pending);
+  $('#menu-state').textContent=saving||reading?'저장·조회 중…':uncertain?'저장 확인이 필요합니다.':pending?'변경한 내용이 있습니다. 저장해 주세요.':'저장된 상태입니다.';
+  $('#quick-status').textContent=saving||reading?'저장·조회 중…':uncertain?'저장 확인 필요 · 메뉴의 저장에서 확인':'';$('#quick-status').dataset.status=uncertain?'error':pending?'pending':'saved';
+  controlMenu.update({ready:true,pending,saving:saving||reading,error:uncertain});$('#reset-draft').disabled=saving||reading||!pending;
+}
 function render(){
   if(draft)state=draft.state;
   const ready=!!state&&!!auth;document.body.classList.toggle('board-ready',ready);controlMenu.update({ready,pending:!!draft?.dirty,saving:saving||reading,error:uncertain});$('#entry').hidden=ready;$('#workspace').hidden=!ready;$('#account').hidden=!ready;$('#logout').hidden=!ready;
-  document.documentElement.style.setProperty('--font-scale',font/100);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;
-  $('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;screenFit.schedule();
-  $('#entry-form').hidden=!inviteReady;
+  document.documentElement.style.setProperty('--font-scale',font/100);$('#font-down').disabled=saving||reading||font<=100;$('#font-up').disabled=saving||reading||font>=160;
+  $('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;screenFit.schedule();$('#entry-form').hidden=!inviteReady;
   if(!ready)return;
   const own=state.members.find(m=>m.id===auth.session.memberId);if(!own){clearAuth();return;}
-  $('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=`${own.displayName||own.name} 선생님`;
-  $('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
-  $('#saved-position').textContent='마지막 확인한 서버 위치: '+ownPlacementLabel(draft.server,own.id);
-  $('#draft-status').textContent=draft.dirty?'미반영 변경 있음':'반영된 상태';$('#draft-status').classList.toggle('pending',draft.dirty);
-  $('#save-status').textContent=saving?'서버에 반영하고 최신 자료를 받는 중…':message||(draft.dirty?'화면 안에서만 변경했습니다. 서버에 반영 버튼을 눌러 주세요.':'자동 통신을 하지 않습니다. 필요할 때 서버에 반영 버튼을 누르세요.');$('#save-status').classList.toggle('failed',uncertain);
-  $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 신청 인원은 마지막 서버 확인 자료에 내 임시 변경을 합산합니다.':'희망 입력이 마감되었습니다. 신청 인원은 마지막 서버 확인 기준입니다.';
-  $('#choose').disabled=saving||reading||!state.settings.accepting;$('#account').disabled=saving||reading;$('#logout').disabled=saving||reading;$('#refresh').disabled=saving||reading;
-  $('#apply').disabled=saving||reading;$('#reset-draft').disabled=saving||reading||!draft.dirty;
-  $('#quick-status').textContent=saving||reading?'서버와 통신 중…':uncertain?'반영 확인 필요 · 메뉴에서 확인':draft.dirty?'미반영 변경 있음 · 메뉴에서 반영하세요.':'마지막 반영 완료 · 메뉴에서 수정·반영';$('#quick-status').dataset.status=uncertain?'error':draft.dirty?'pending':'saved';
-  $('#private-memo').disabled=saving||reading||!state.settings.accepting;
-  if(document.activeElement!==$('#private-memo'))$('#private-memo').value=own.privateNote||'';
-  $('#board').innerHTML=teacherBoardHtml(state,own.id,{saving:saving||reading});
+  $('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
+  $('#saved-position').textContent='마지막 저장 위치: '+ownPlacementLabel(draft.server,own.id);updateStatus();
+  $('#save-status').textContent=saving?'저장하고 최신자료를 받는 중…':message||(draft.dirty?'아직 저장하지 않은 변경이 있습니다.':'저장된 상태입니다. 필요하면 최신자료를 받을 수 있습니다.');$('#save-status').classList.toggle('failed',uncertain);
+  $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 신청 인원은 마지막 조회 기준입니다.':'희망 입력이 마감되었습니다. 신청 인원은 마지막 조회 기준입니다.';
+  $('#choose').disabled=saving||reading||!state.settings.accepting;for(const id of ['account','logout','refresh','find-me','view-button','save-confirm','apply'])$('#'+id).disabled=saving||reading;
+  for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=saving||reading||!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}
+  $('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);$('#board').innerHTML=teacherBoardHtml(state,own.id,{saving:saving||reading});
 }
 function requireServer(result){if(!(result?.schemaVersion>=5))throw new Error('교사 전용 화면을 사용하려면 관리자가 최신 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해야 합니다.');}
 async function enter(name,identity=null,note=''){
@@ -88,32 +92,31 @@ function move(placement){
   if(draft.move(placement)){epoch++;message='';uncertain=false;dialog.close();render();}
 }
 async function apply(){
-  if(!draft||saving||reading||dragging)return;controlMenu.close();saving=true;epoch++;message='';render();
+  if(!draft||saving||reading||dragging)return;controlMenu.close();dialog.close();saving=true;epoch++;message='';render();
   try{await draft.sync();uncertain=false;message='서버 반영 완료 · 최신 자료를 불러왔습니다.';}
   catch(error){uncertain=true;message=error.message+' 임시 변경은 유지했습니다. 반영을 다시 시도하거나 서버 자료를 불러와 확인하세요.';}
   finally{saving=false;render();}
 }
 function choose(){
-  controlMenu.close();
-  if(!state||saving||reading)return;const own=state.members.find(m=>m.id===auth.session.memberId);
-  open('내 희망 위치',`<form id="move-form"><label class="field">학년·반 또는 교무실·직급<select name="placement">${groups(state.settings).map(g=>`<optgroup label="${h(g.name)}">${g.slots.map(s=>`<option value="${h(s.id)}" ${(own.placement||'')===s.id?'selected':''}>${h(g.name+' · '+s.name+(slotOccupancy(state,s)?' · 신청 '+slotOccupancy(state,s).total+'명'+(s.capacity===null?'':' / 정원 '+s.capacity+'명'):''))}</option>`).join('')}</optgroup>`).join('')}</select></label><button class="button primary full" ${state.settings.accepting?'':'disabled'}>내 카드 이동</button></form>`);
-  $('#move-form').onsubmit=e=>{e.preventDefault();move(new FormData(e.target).get('placement'));};
+  if(!state||saving||reading)return;const own=draft.own,allGroups=groups(state.settings),group=allGroups.find(g=>g.slots.some(slot=>slot.id===(own.placement||'')))||allGroups[0];
+  open('위치선택',`<form id="move-form"><label class="field">학년·교무실<select id="position-group">${allGroups.map(g=>`<option value="${h(g.id)}" ${g.id===group.id?'selected':''}>${h(g.name)}</option>`).join('')}</select></label><label class="field">반·직급<select name="placement"></select></label><p class="form-help">정원이 차도 중복 신청할 수 있습니다.</p><button class="button primary full" ${state.settings.accepting?'':'disabled'}>위치 적용</button></form>`);
+  const draw=()=>{const g=allGroups.find(g=>g.id===$('#position-group').value);$('#move-form [name="placement"]').innerHTML=g.slots.map(slot=>{const stats=slotOccupancy(state,slot);return `<option value="${h(slot.id)}" ${(own.placement||'')===slot.id?'selected':''}>${h(slot.name+(stats?' · '+stats.total+(slot.capacity===null?'명':'/'+slot.capacity+'명'):''))}</option>`;}).join('');};
+  $('#position-group').onchange=draw;draw();$('#move-form').onsubmit=e=>{e.preventDefault();move(new FormData(e.target).get('placement'));};
 }
-$('#private-memo').addEventListener('input',e=>{if(!draft||saving||reading)return;draft.edit({privateNote:e.target.value});epoch++;message='';uncertain=false;$('#draft-status').textContent=draft.dirty?'미반영 변경 있음':'반영된 상태';$('#draft-status').classList.toggle('pending',draft.dirty);$('#save-status').textContent='개별 메모를 화면에 임시 보관했습니다. 서버에 반영 버튼을 눌러 주세요.';$('#reset-draft').disabled=!draft.dirty;controlMenu.update({ready:true,pending:draft.dirty});$('#quick-status').textContent=draft.dirty?'미반영 변경 있음 · 메뉴에서 반영하세요.':'반영된 상태';$('#quick-status').dataset.status=draft.dirty?'pending':'saved';});
+function editMemo(key,input){if(!draft||saving||reading)return;draft.edit({[key]:input.value});message='';uncertain=false;epoch++;updateStatus();$('#save-status').textContent='메모를 임시 보관했습니다. 저장을 눌러야 서버에 전달됩니다.';}
+for(const [id,key] of [['private-memo','privateNote'],['public-memo','note'],['identity-memo','identityNote']])$('#'+id).addEventListener('input',e=>editMemo(key,e.target));
 $('#teacher-layout').onchange=e=>{layout=e.target.value;if(layout==='screen')boardZoom.set(1);storage.setItem('jarimoeum-teacher-layout',layout);render();};
 $('#entry-form').onsubmit=e=>{e.preventDefault();enter(new FormData(e.target).get('name'));};
-$('#choose').onclick=choose;$('#apply').onclick=apply;$('#refresh').onclick=()=>discardPrompt('서버 자료 불러오기',refresh);
-$('#reset-draft').onclick=()=>{if(saving||reading||!draft)return;draft.replace(draft.server);message='반영 전 변경을 취소했습니다. 서버 통신은 하지 않았습니다.';uncertain=false;render();};
-$('#find-me').onclick=()=>{controlMenu.close();const card=$('[data-own-card]');card?.scrollIntoView({block:'center',behavior:'smooth'});card?.focus({preventScroll:true});card?.classList.add('located');setTimeout(()=>card?.classList.remove('located'),2500);};
+$('#choose').onclick=choose;$('#apply').onclick=()=>{if(!draft||saving||reading)return;openPanel('저장','save-panel');};$('#save-confirm').onclick=apply;$('#refresh').onclick=()=>discardPrompt('서버 자료 불러오기',refresh);
+$('#reset-draft').onclick=()=>{if(saving||reading||!draft?.dirty)return;open('취소',`<p class="form-help">저장하지 않은 위치와 메모 변경을 취소할까요?</p><div class="dialog-actions"><button id="keep-editing" class="button">계속 편집</button><button id="cancel-confirm" class="button primary">변경 취소</button></div>`);$('#keep-editing').onclick=()=>dialog.close();$('#cancel-confirm').onclick=()=>{draft.replace(draft.server);message='미저장 변경을 취소했습니다.';uncertain=false;dialog.close();render();};};
+$('#find-me').onclick=()=>{if(!draft)return;open('찾기',`<p class="find-position">${h(ownPlacementLabel(state,draft.memberId))}</p><button id="find-confirm" class="button primary full">내 카드로 이동</button>`);$('#find-confirm').onclick=()=>{dialog.close();const card=$('[data-own-card]');card?.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});card?.focus({preventScroll:true});card?.classList.add('located');setTimeout(()=>card?.classList.remove('located'),2500);};};
+$('#view-button').onclick=()=>{if(draft&&!saving&&!reading)openPanel('보기','view-panel');};$('#view-done').onclick=()=>dialog.close();
+$('#memo-done').onclick=()=>{if(draft?.own.identityStatus==='pending'&&!draft.own.identityNote?.trim()){$('#memo-error').textContent='현재 담당 메모를 입력해 주세요.';$('#identity-field').closest('details').open=true;return;}dialog.close();render();};
 $('#close').onclick=()=>{if(!saving&&!entering)dialog.close();};dialog.addEventListener('cancel',e=>{if(saving||entering)e.preventDefault();});
 $('#logout').onclick=()=>{if(saving||reading||entering)return;discardPrompt('나가기',()=>{const token=auth?.token;clearAuth();if(token)request('logout',{token}).catch(()=>{});});};
-$('#account').onclick=()=>{
-  if(saving||reading||!draft)return;const own=draft.own;
-  open('내 메모 · 임시 편집',`<form id="profile-form"><label class="field">희망 메모 · 공개 설정에 따라 공유<textarea name="note" maxlength="200">${h(own.note||'')}</textarea></label>${own.identityNote||own.sameNameCount>1?`<label class="field">현재 담당 · 관리자 확인용<input name="identityNote" maxlength="100" value="${h(own.identityNote||'')}" ${own.identityStatus==='pending'?'required':''}></label>`:''}<p class="form-help">여기서는 화면에만 적용합니다. 보드의 서버에 반영 버튼을 눌러야 저장됩니다.</p><p class="form-error" role="alert"></p><button class="button primary full" ${state.settings.accepting?'':'disabled'}>임시 적용</button></form>`);
-  $('#profile-form').onsubmit=e=>{e.preventDefault();if(saving||reading)return;const data=new FormData(e.target),changes={note:data.get('note').trim()};if(data.has('identityNote'))changes.identityNote=data.get('identityNote').trim();draft.edit(changes);message='';uncertain=false;epoch++;dialog.close();render();};
-};
+$('#account').onclick=()=>{if(draft&&!saving&&!reading){$('#memo-error').textContent='';openPanel('메모','memo-panel');}};
 $('#font-down').onclick=()=>{font=Math.max(100,font-10);storage.setItem('jarimoeum-teacher-font',font);render();};$('#font-up').onclick=()=>{font=Math.min(160,font+10);storage.setItem('jarimoeum-teacher-font',font);render();};
-$('#board').onclick=e=>{if(e.target.closest('[data-own-card]'))return choose();const peer=e.target.closest('[data-peer-card]');if(peer&&['all','shared'].includes(state.visibility)){const m=state.members.find(m=>m.id===peer.dataset.peerCard);if(m)open(m.displayName||m.name,`<p class="form-help">희망 위치: ${h(ownPlacementLabel(state,m.id))}</p><p class="peer-note">${h(m.note||'희망 메모가 없습니다.')}</p>`);return;}const target=e.target.closest('[data-place]');if(target)move(target.dataset.place);};
+// 보드의 카드·자리 터치는 팝업이나 이동을 실행하지 않습니다.
 let dragging=false;
 $('#board').addEventListener('dragstart',e=>{if(!e.target.closest('[data-own-card]')||saving||reading||!state.settings.accepting)return e.preventDefault();dragging=true;dragScroll.start();e.dataTransfer.setData('application/x-jarimoeum-own','own');e.dataTransfer.effectAllowed='move';});
 $('#board').addEventListener('dragover',e=>{if(dragging){const slot=e.target.closest('[data-slot]');if(slot){e.preventDefault();slot.classList.add('drag-over');}}});
