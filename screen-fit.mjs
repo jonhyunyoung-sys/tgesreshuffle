@@ -1,5 +1,5 @@
 // Evaluate real column heights, then choose the grid that gives the largest readable scale.
-export function chooseScreenLayout(heights,width,height,columnWidth=280,gap=12){
+export function chooseScreenLayout(heights,width,height,columnWidth=228,gap=12){
   let best={columns:1,width:columnWidth,height:0,scale:1};
   if(!heights.length)return best;
   for(let columns=1;columns<=heights.length;columns++){
@@ -15,11 +15,12 @@ export function createScreenFit(board,viewport,output){
     frame=0;const active=board.dataset.layout==='screen'&&!board.closest('[hidden]');document.body.classList.toggle('screen-overview',active);
     if(active&&!wasActive)window.scrollTo({top:0,left:0,behavior:'instant'});wasActive=active;
     if(!active){for(const key of ['width','transform','grid-template-columns','gap','padding'])board.style.removeProperty(key);viewport.style.removeProperty('height');if(output)output.textContent='';return;}
-    board.style.setProperty('grid-template-columns','repeat(1, 280px)','important');board.style.width='280px';board.style.setProperty('gap','12px','important');board.style.padding='0';
+    const columnWidth=parseFloat(getComputedStyle(board).getPropertyValue('--board-column-width'))||228;
+    board.style.setProperty('grid-template-columns',`repeat(1, ${columnWidth}px)`,'important');board.style.width=columnWidth+'px';board.style.setProperty('gap','12px','important');board.style.padding='0';
     const visual=window.visualViewport,windowBottom=visual?visual.height+visual.offsetTop:window.innerHeight;
     const available=Math.max(1,windowBottom-viewport.getBoundingClientRect().top-8);viewport.style.height=available+'px';
-    const heights=Array.from(board.children).map(el=>el.offsetHeight),layout=chooseScreenLayout(heights,viewport.clientWidth,available);
-    board.style.setProperty('grid-template-columns',`repeat(${layout.columns}, 280px)`,'important');board.style.width=layout.width+'px';board.style.transform=`scale(${layout.scale})`;
+    const heights=Array.from(board.children).map(el=>el.offsetHeight),layout=chooseScreenLayout(heights,viewport.clientWidth,available,columnWidth);
+    board.style.setProperty('grid-template-columns',`repeat(${layout.columns}, ${columnWidth}px)`,'important');board.style.width=layout.width+'px';board.style.transform=`scale(${layout.scale})`;
     if(output)output.textContent=`전체 ${Math.round(layout.scale*100)}% · 글씨를 크게 보려면 ‘화면 맞춤’ 선택`;
   }
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(run);};

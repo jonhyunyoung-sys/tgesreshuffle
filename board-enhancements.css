@@ -7,3 +7,22 @@ body.screen-overview{overflow:hidden}.screen-overview main{max-width:none;paddin
 .privacy-notice{font-size:.85rem;color:#35543f;line-height:1.6}.screen-overview>.privacy-notice,.screen-overview #workspace>.privacy-notice{font-size:.7rem;margin:.2rem 0}
 
 .school-entry-tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}.invite-qr{margin:1rem auto;width:min(100%,320px);background:#fff;padding:.5rem}.invite-qr svg{display:block;width:100%;height:auto}#teacher-invite-url{font-size:.8rem;overflow-wrap:anywhere}#login-form [name=code]{text-transform:uppercase;letter-spacing:.08em;font-family:ui-monospace,monospace}
+
+/* Keep boards compact even when only a few columns are shown. */
+:root{--board-column-width:228px}
+@media screen{
+  .board{gap:12px}
+  .board[data-layout=fit]{grid-template-columns:repeat(auto-fill,min(100%,var(--board-column-width)))}
+  .board[data-layout=horizontal]>.column{flex:0 0 min(86vw,var(--board-column-width))}
+  .board[data-layout=screen]>.column{width:var(--board-column-width)}
+  .board .column-head,.teacher-board .column-head{padding-left:.55rem;padding-right:.55rem}
+  .board .column-heading-row{flex-wrap:wrap}
+  .board .column-actions{margin-left:auto;max-width:100%}
+  .board .slot{margin-left:.45rem;margin-right:.45rem;padding-left:.45rem;padding-right:.45rem}
+  .board .slot-header{flex-wrap:wrap}
+  .board .slot-header-right{min-width:0;max-width:100%;flex-wrap:wrap;margin-left:auto}
+  .board .teacher-card{padding-left:.45rem;padding-right:.45rem}
+  .admin-page .teacher-card .card-main{padding-left:.35rem;padding-right:.35rem}
+  .teacher-board .teacher-slots{padding-left:.3rem;padding-right:.3rem}
+  .teacher-board .own-card,.teacher-board .peer-card{padding-left:.45rem;padding-right:.45rem}
+}
