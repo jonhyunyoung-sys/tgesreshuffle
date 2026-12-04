@@ -1,6 +1,6 @@
 import {edgeVelocity} from './drag-scroll.mjs';
 // Native HTML drag events are not a reliable touch input path. Keep touch drops in client coordinates.
-export function createTouchCardDrag(board,viewport,{canDrag=()=>true,onDrop=()=>{},onStart=()=>{},onFinish=()=>{},holdMs=40}={}){
+export function createTouchCardDrag(board,viewport,{canDrag=()=>true,canStart=()=>true,cardSelector='[data-own-card]',scrollPage=false,onDrop=()=>{},onStart=()=>{},onFinish=()=>{},holdMs=40}={}){
   let gesture=null,timer=0,frame=0,lastTime=0,ghost=null,target=null,suppressUntil=0;
   function mark(slot){if(target===slot)return;target?.classList.remove('drag-over');target=slot;target?.classList.add('drag-over');}
   function hit(x,y){const node=document.elementFromPoint(x,y),slot=node?.closest('[data-slot]');return slot&&board.contains(slot)?slot:null;}
@@ -8,15 +8,15 @@ export function createTouchCardDrag(board,viewport,{canDrag=()=>true,onDrop=()=>
   function paint(){if(!ghost||!gesture)return;ghost.style.transform=`translate(${gesture.x-ghost.offsetWidth/2}px,${gesture.y-ghost.offsetHeight-16}px)`;mark(hit(gesture.x,gesture.y));}
   function tick(time){
     if(!gesture?.active)return;if(!canDrag()||board.dataset.pinching){reset();return;}const factor=lastTime?Math.min(2,(time-lastTime)/16.67):1;lastTime=time;const r=viewport.getBoundingClientRect();
-    viewport.scrollTop+=edgeVelocity(gesture.y,Math.max(0,r.top),Math.min(innerHeight,r.bottom),56,12)*factor;viewport.scrollLeft+=edgeVelocity(gesture.x,Math.max(0,r.left),Math.min(innerWidth,r.right),56,12)*factor;paint();frame=requestAnimationFrame(tick);
+    const before=viewport.scrollTop,dy=edgeVelocity(gesture.y,Math.max(0,r.top),Math.min(innerHeight,r.bottom),56,12)*factor;viewport.scrollTop+=dy;if(scrollPage&&Math.abs(viewport.scrollTop-before)<.5&&dy)window.scrollBy?.({top:dy,left:0,behavior:'instant'});viewport.scrollLeft+=edgeVelocity(gesture.x,Math.max(0,r.left),Math.min(innerWidth,r.right),56,12)*factor;paint();frame=requestAnimationFrame(tick);
   }
   function activate(){
     timer=0;if(!gesture||gesture.panning||!canDrag()||board.dataset.pinching||Math.abs(viewport.scrollTop-gesture.scrollY)>1||Math.abs(viewport.scrollLeft-gesture.scrollX)>1){reset();return;}
-    gesture.active=true;board.dataset.touchDragging='true';gesture.card.classList.add('touch-drag-source');ghost=document.createElement('div');ghost.className='touch-drag-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=gesture.card.textContent;document.body.append(ghost);paint();frame=requestAnimationFrame(tick);
+    gesture.active=true;board.dataset.touchDragging='true';gesture.card.classList.add('touch-drag-source');ghost=document.createElement('div');ghost.className='touch-drag-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=gesture.card.querySelector?.('.teacher-name')?.textContent||gesture.card.textContent;document.body.append(ghost);paint();frame=requestAnimationFrame(tick);
   }
   viewport.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){if(gesture?.active)suppressUntil=Date.now()+450;reset();return;}
-    const card=event.target.closest('[data-own-card]');if(!card||!board.contains(card)||!canDrag())return;reset();const touch=event.touches[0];gesture={card,id:touch.identifier,startX:touch.clientX,startY:touch.clientY,x:touch.clientX,y:touch.clientY,scrollX:viewport.scrollLeft,scrollY:viewport.scrollTop,active:false};onStart();timer=setTimeout(activate,holdMs);
+    const card=event.target.closest(cardSelector);if(!card||!board.contains(card)||!canDrag()||!canStart(card,event))return;reset();const touch=event.touches[0];gesture={card,id:touch.identifier,startX:touch.clientX,startY:touch.clientY,x:touch.clientX,y:touch.clientY,scrollX:viewport.scrollLeft,scrollY:viewport.scrollTop,active:false};onStart(card);timer=setTimeout(activate,holdMs);
   },{passive:true,capture:true});
   viewport.addEventListener('touchmove',event=>{
     if(!gesture)return;if(event.touches.length!==1||board.dataset.pinching||!canDrag()){reset();return;}const touch=Array.from(event.touches).find(t=>t.identifier===gesture.id);if(!touch){reset();return;}gesture.x=touch.clientX;gesture.y=touch.clientY;
@@ -26,12 +26,12 @@ export function createTouchCardDrag(board,viewport,{canDrag=()=>true,onDrop=()=>
   viewport.addEventListener('touchend',event=>{
     if(!gesture)return;const active=gesture.active,touch=Array.from(event.changedTouches).find(t=>t.identifier===gesture.id);let destination=null;
     if(active&&touch&&event.touches.length===0&&canDrag()&&!board.dataset.pinching){destination=hit(touch.clientX,touch.clientY);if(event.cancelable)event.preventDefault();}
-    const placement=destination?.dataset.slot;if(active||gesture.panning){suppressUntil=Date.now()+450;if(event.cancelable)event.preventDefault();}reset(false);try{if(destination)onDrop(placement);}finally{onFinish();}
+    const placement=destination?.dataset.slot,card=gesture.card;if(active||gesture.panning){suppressUntil=Date.now()+450;if(event.cancelable)event.preventDefault();}reset(false);try{if(destination)onDrop(placement,card);}finally{onFinish();}
   },{passive:false,capture:true});
   viewport.addEventListener('touchcancel',()=>{if(gesture?.active)suppressUntil=Date.now()+450;reset();},{passive:true,capture:true});
   viewport.addEventListener('scroll',()=>{if(gesture&&!gesture.active&&!gesture.panning)reset();},{passive:true});
   viewport.addEventListener('dragstart',event=>{if(gesture||Date.now()<suppressUntil)event.preventDefault();},true);
   viewport.addEventListener('click',event=>{if(gesture?.active||Date.now()<suppressUntil){event.preventDefault();event.stopPropagation();}},true);
-  viewport.addEventListener('contextmenu',event=>{if(event.target.closest('[data-own-card]')&&(gesture||Date.now()<suppressUntil))event.preventDefault();});window.addEventListener('blur',()=>reset());
+  viewport.addEventListener('contextmenu',event=>{if(event.target.closest(cardSelector)&&(gesture||Date.now()<suppressUntil))event.preventDefault();});window.addEventListener('blur',()=>reset());
   return {cancel:reset,get active(){return !!gesture?.active;},get engaged(){return !!gesture;}};
 }

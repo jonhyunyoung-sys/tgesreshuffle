@@ -8,9 +8,12 @@ import {createDragScroll} from './drag-scroll.mjs';
 import {cardValues,cardEditPayload,inlineCardHtml} from './inline-card.mjs';
 import {AdminDraft} from './admin-draft.mjs';
 import {AdminDropAutosave} from './admin-drop-autosave.mjs';
+import {createAdminBoardRenderer} from './admin-board-render.mjs';
+import {createTouchCardDrag} from './touch-card-drag.mjs';
+import {createTeacherTransport as createBackgroundTransport} from './teacher-transport.mjs';
 import {sharingFormHtml} from './sharing-ui.mjs';
 import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder} from './core.mjs';
-import {request,isDemo,resetDemo} from './api.mjs';
+import {request as apiRequest,isDemo,resetDemo} from './api.mjs';
 import {rosterTemplate,readXlsx,XLSX_MIME} from './xlsx.mjs';
 import {validateRoster} from './roster.mjs';
 import {reportModel,reportHtml,reportSvg,reportXlsx,downloadBlob,pngBlob,printReport} from './board-export.mjs';
@@ -18,13 +21,22 @@ import {normalizeViewSettings,FONT_STEPS} from './view-settings.mjs';
 import {entryIdentity,rememberEntry,normalizeTeacherName} from './teacher-entry.mjs';
 
 const $=selector=>document.querySelector(selector);
+const request=createBackgroundTransport({apiUrl:isDemo?'':window.APP_CONFIG.apiUrl,fallback:apiRequest});
+const boardRenderer=createAdminBoardRenderer($('#board'));
 const sessionKey=`jarimoeum-admin-session-v2-${isDemo?'demo':'live'}`;
 let auth=null,state=null,adminDraft=null,busy=false,filter='all',search='',toastTimer;
 let boardDrag=null,inlineEditor=null;
 let adminPollTimer=0,adminPollRunning=false,adminIncoming=null,cardDragging=false,adminLiveMessage='',adminCheckedAt=0,adminDropSave=null;const adminCadence=new LiveCadence();
 const screenFit=createScreenFit($('#board'),$('#board-viewport'),$('#screen-fit-status')),dragScroll=createDragScroll($('#board'));
 const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:screenFit.schedule,storageKey:'jarimoeum-zoom-admin'});
-let viewSettings=normalizeViewSettings(),viewKey=null;
+const adminTouchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{
+  cardSelector:'[data-card-member]',scrollPage:true,canDrag:()=>!!adminDraft&&admin()&&!busy,
+  canStart:(card,event)=>!card.classList.contains('is-editing')&&!event.target.closest('input,textarea,select,summary,button:not(.card-main),.teacher-card-actions'),
+  onStart:()=>{cardDragging=true;adminDropSave?.pause();},
+  onDrop:(placement,card)=>{cardDragging=false;moveMember(card.dataset.cardMember,placement).catch(error=>toast(error.message,true));},
+  onFinish:()=>{cardDragging=false;adminDropSave?.resume();scheduleAdminPoll(200);}
+});
+let viewSettings=normalizeViewSettings(),viewKey=null,appliedView='',searchTimer=0,composingSearch=false;
 let currentTeacherIdentity=null;
 const entryStorageKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}`;
 const entryStorage={getItem:key=>{try{return localStorage.getItem(key);}catch(_){return null;}},setItem:(key,value)=>{try{localStorage.setItem(key,value);}catch(_){}}};
@@ -127,6 +139,7 @@ function setBusy(value){document.querySelectorAll('button,input,textarea,select'
 function applyViewSettings(){
   const key=`jarimoeum-view-v1-${isDemo?'demo':'live'}-${auth?(admin()?'admin-'+(auth.session.schoolId||'legacy'):auth.session.memberId):'guest'}`;
   if(key!==viewKey){viewKey=key;try{viewSettings=normalizeViewSettings(JSON.parse(localStorage.getItem(key))||{});}catch(_){viewSettings=normalizeViewSettings();}}
+  const signature=JSON.stringify([key,!!state,viewSettings]);if(signature===appliedView)return;appliedView=signature;
   document.documentElement.style.setProperty('--font-scale',viewSettings.font/100);
   $('#board').dataset.layout=state?viewSettings.layout:'fit';screenFit.schedule();$('#board-layout').value=viewSettings.layout;
   $('#font-size-label').textContent=`${viewSettings.font}%`;$('#font-smaller').disabled=viewSettings.font===FONT_STEPS[0];$('#font-larger').disabled=viewSettings.font===FONT_STEPS.at(-1);
@@ -155,7 +168,8 @@ function render(){
 
     $('#interaction-help').textContent='로그인하면 희망 위치를 입력할 수 있습니다.';return;
   }
-  const data=visible(),counts=metrics(data);
+  const data=visible(),counts=metrics(data),baseMembers=new Map(adminDraft.base.members.map(member=>[member.id,member])),membersBySlot=new Map();
+  for(const member of data.members){const key=member.placement||'';if(!membersBySlot.has(key))membersBySlot.set(key,[]);membersBySlot.get(key).push(member);}
   document.title=`${state.settings.title} · 자리모음`;
   $('#board-title').textContent=`${state.settings.year} ${state.settings.title}`;
   Object.entries(counts).forEach(([key,n])=>{$(`#${key==='total'?'total':key==='conflicts'?'conflict':key==='placed'?'placed':'waiting'}-count`).innerHTML=`${n}<small>${key==='conflicts'?'곳':'명'}</small>`;});
@@ -163,22 +177,22 @@ function render(){
   $('#sync-label').textContent=`${adminLiveMessage||'자동 갱신 대기'} · ${new Date(adminCheckedAt||state.updatedAt).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
   $('#interaction-help').textContent='카드·보드 드래그 이동은 즉시 자동 저장합니다. 나머지 편집은 상단 반영 버튼으로 저장하세요.';
   const allGroups=groups(data.settings).filter(g=>g.type==='waiting'||filter==='all'||g.type===filter);
-  $('#board').innerHTML=allGroups.map(group=>{
-    const groupCount=data.members.filter(m=>group.slots.some(s=>s.id===(m.placement||''))).length;
+  const boardHTML=allGroups.map(group=>{
+    const groupCount=group.slots.reduce((count,slot)=>count+(membersBySlot.get(slot.id)?.length||0),0);
     const editable=admin()&&group.type!=='waiting';
     const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="${h(group.name)} 선생님 카드 추가">👤+</button><button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'?'반 추가':'직급 추가'}">+</button><button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z"/><path d="m14 5 5 5"/></svg></button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:admin()?`<div class="column-actions"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="고민 중 보드에 선생님 카드 추가">👤+</button></div>`:'';
     const grip=editable?`<button class="board-grip" data-order-board="${h(group.id)}" aria-label="${h(group.name)} 보드 순서 변경" title="끌어서 보드 순서 변경 · 클릭하여 위치 선택">⠿</button>`:'';
     return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
-      const allMembers=data.members.filter(m=>(m.placement||'')===slot.id),members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+      const allMembers=membersBySlot.get(slot.id)||[],members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       const slotActions=editable?`<span class="slot-actions"><button class="board-icon" data-add-teacher="${h(slot.id)}" title="이 자리에 선생님 추가" aria-label="${h(slot.name)} 선생님 카드 추가">+</button><button class="board-icon" data-edit-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 수정" title="카드 수정">${pencilIcon}</button><button class="board-icon remove-board" data-delete-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 삭제" title="카드 삭제">×</button></span>`:admin()?`<span class="slot-actions"><button class="board-icon" data-add-teacher="" aria-label="고민 중에 선생님 카드 추가" title="선생님 카드 추가">+</button></span>`:'';
-      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
+      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
     }).join('')}</article>`;
-  }).join('');updateDropStatus();
+  }).join('');if(boardRenderer.render(boardHTML))screenFit.schedule();updateDropStatus();
 }
-function cardHtml(member){
+function cardHtml(member,baseMembers){
   if(inlineEditor?.id===member.id)return `<article class="teacher-card is-editing" data-card-member="${h(member.id)}" data-color="${h(inlineEditor.values.adminColor)}" draggable="false">${inlineCardHtml(member,state.settings,inlineEditor.values,inlineEditor.error)}</article>`;
-  const mine=member.id===auth.session.memberId,changed=adminDraft&&adminDraft.base.members.find(m=>m.id===member.id)?.placement!==member.placement;
+  const mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon" data-edit-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 수정" title="선생님 카드 수정">${pencilIcon}</button><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:mine?`<div class="teacher-card-actions"><button class="board-icon" data-edit-own-card aria-label="내 메모 수정" title="내 카드 수정">${pencilIcon}</button></div>`:'';
   const identity=(admin()||mine)&&member.identityNote?`<span class="identity-memo"><b>${member.identityStatus==='pending'?'담당 확인 대기':'현재 담당'}</b> ${h(member.identityNote)}</span>`:'';
   return `<article class="teacher-card ${member.note?.includes('교육과정운영부장 희망')?'leadership-preference':' '} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${canMove(member)}"><button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}${mine?', 내 카드':''}${admin()?', 카드 바로 수정':canMove(member)?', 위치 이동':''}"><span class="card-line"><span class="name-wrap"><span class="teacher-name">${h(member.displayName||member.name)}</span>${member.privateNote?'<span class="private-note-badge" title="개별 메모 있음" aria-label="개별 메모 있음"></span>':''}</span></span></button>${actions}</article>`;
@@ -275,6 +289,7 @@ $('#board').addEventListener('click',event=>{
 $('#board').addEventListener('submit',event=>{if(event.target.id!=='welcome-entry-form')return;event.preventDefault();submitTeacherEntry(new FormData(event.target).get('name'),{errorElement:event.target.querySelector('.form-error')});});
 function clearDragMarks(){document.querySelectorAll('.dragover,.board-drop-before,.board-drop-after').forEach(el=>el.classList.remove('dragover','board-drop-before','board-drop-after'));}
 $('#board').addEventListener('dragstart',event=>{
+  if(event.defaultPrevented)return;
   const header=event.target.closest('[data-board-drag]');
   if(header){
     if(!admin()||busy||event.target.closest('.column-actions,details')||!requireCards()){event.preventDefault();return;}
@@ -638,7 +653,10 @@ $('#my-card-button').addEventListener('click',()=>{
   requestAnimationFrame(()=>{const card=Array.from(document.querySelectorAll('[data-card-member]')).find(el=>el.dataset.cardMember===auth.session.memberId);if(card){card.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});card.classList.add('located');setTimeout(()=>card.classList.remove('located'),2500);card.querySelector('.card-main')?.focus({preventScroll:true});}});
 });
 $('#reset-demo').addEventListener('click',()=>{openDialog('체험 보드 초기화','<p class="form-help">이 브라우저의 체험 회원과 배치안을 처음 상태로 되돌립니다.</p><div class="dialog-actions"><button id="cancel-reset" class="button">취소</button><button id="confirm-reset" class="button danger">체험 초기화</button></div>');$('#cancel-reset').addEventListener('click',closeDialog);$('#confirm-reset').addEventListener('click',resetDemo);});
-$('#search').addEventListener('input',event=>{search=event.target.value.trim();render();});
+function searchChanged(event){clearTimeout(searchTimer);if(composingSearch||event.isComposing)return;searchTimer=setTimeout(()=>{search=$('#search').value.trim();render();},80);}
+$('#search').addEventListener('input',searchChanged);
+$('#search').addEventListener('compositionstart',()=>{composingSearch=true;clearTimeout(searchTimer);});
+$('#search').addEventListener('compositionend',event=>{composingSearch=false;searchChanged(event);});
 document.querySelectorAll('[data-filter]').forEach(el=>el.addEventListener('click',()=>{filter=el.dataset.filter;document.querySelectorAll('[data-filter]').forEach(tab=>tab.classList.toggle('active',tab===el));render();}));
 // 드롭 이동은 자동 저장하며 나머지 편집은 수동 반영합니다. 서버 변경은 백그라운드 조회로 병합합니다.
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scheduleAdminPoll(200);});

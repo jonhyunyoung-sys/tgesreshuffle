@@ -34,19 +34,24 @@ function mergeRemote(base,local,latest){
 }
 export class AdminDraft{
   constructor(state,send){this.send=send;this.pending=false;this.replace(state);}
-  replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this.batchId=null;}
+  replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this.batchId=null;this._patchCache=null;}
   receive(latest){
     if(this.pending||this.batchId)return false;if(latest.revision<=this.latest.revision)return true;
-    try{const merged=mergeRemote(this.base,this.state,latest),history=this.history.map(item=>mergeRemote(this.base,item,latest).state);this.base=merged.base;this.state=merged.state;this.history=history;this.latest=copy(latest);this.remoteConflicts=merged.conflicts;return true;}catch(_){return false;}
+    try{const merged=mergeRemote(this.base,this.state,latest),history=this.history.map(item=>mergeRemote(this.base,item,latest).state);this.base=merged.base;this.state=merged.state;this.history=history;this.latest=copy(latest);this.remoteConflicts=merged.conflicts;this._patchCache=null;return true;}catch(_){return false;}
   }
   confirmDrop(result,patch){
+    this._patchCache=null;
     const latest=result.revision>=this.latest.revision?result:this.latest;
+    const expected=new Map(this.latest.members.map(member=>[member.id,member.placement||null]));for(const row of patch.update)if(Object.hasOwn(row.after,'placement'))expected.set(row.id,row.after.placement);
+    const placementOnly=Number.isInteger(latest.viewRevision)&&latest.viewRevision===this.latest.viewRevision&&!patch.settings&&!patch.create.length&&patch.update.every(row=>Object.keys(row.after).every(key=>key==='placement'))&&latest.members.length===expected.size&&latest.members.every(member=>expected.has(member.id)&&expected.get(member.id)===(member.placement||null))&&equal(latest.snapshots,this.latest.snapshots);
     for(const row of [...patch.update,...patch.create]){const saved=latest.members.find(m=>m.id===row.id);if(!saved)continue;let base=this.base.members.find(m=>m.id===row.id);if(!base){this.base.members.push(copy(saved));base=this.base.members.at(-1);}base.placement=saved.placement||null;}
     if(patch.settings){if(latest.settings.boardOrder)this.base.settings.boardOrder=copy(latest.settings.boardOrder);else delete this.base.settings.boardOrder;}
     if(latest.revision===this.latest.revision)return;
+    // Acknowledging only our moves does not require rebasing every undo snapshot.
+    if(placementOnly){this.latest=copy(latest);for(const target of [this.base,this.state]){target.revision=latest.revision;target.updatedAt=latest.updatedAt;target.schemaVersion=latest.schemaVersion;}return;}
     if(!this.receive(latest)){this.latest=copy(latest);this.base.revision=latest.revision;}
   }
-  get patch(){return adminPatch(this.base,this.state);}
+  get patch(){return this._patchCache||=adminPatch(this.base,this.state);}
   get summary(){const p=this.patch;return {created:p.create.length,updated:p.update.length,removed:p.remove.length,settings:!!p.settings,snapshots:!!p.snapshots};}
   get dirty(){const s=this.summary;return !!(s.created||s.updated||s.removed||s.settings||s.snapshots);}
   stage(action,req={}){
@@ -66,9 +71,9 @@ export class AdminDraft{
     else if(action==='reviewIdentity'){const m=member(next,req.memberId);if(!m.identityNote)throw new Error('확인할 메모가 없습니다.');m.identityStatus='confirmed';m.identityReviewedAt=now;}
     else if(action==='saveSnapshot'){const name=String(req.name||'').trim();if(!name||name.length>40)throw new Error('배치안 이름을 1~40자로 입력하세요.');next.snapshots.unshift({id:crypto.randomUUID(),name,createdAt:now,placements:next.members.map(m=>({id:m.id,placement:m.placement||null}))});next.snapshots=next.snapshots.slice(0,10);}
     else throw new Error('지원하지 않는 임시 편집입니다.');
-    validate(next);const totals=new Map(),ordinals=new Map();next.members.forEach(m=>totals.set(m.name,(totals.get(m.name)||0)+1));next.members.forEach(m=>{ordinals.set(m.name,(ordinals.get(m.name)||0)+1);m.sameNameCount=totals.get(m.name);m.displayName=m.sameNameCount>1?`${m.name} · ${ordinals.get(m.name)}`:m.name;});this.history.push(copy(this.state));this.history=this.history.slice(-20);this.state=next;this.batchId=null;return this.state;
+    validate(next);const totals=new Map(),ordinals=new Map();next.members.forEach(m=>totals.set(m.name,(totals.get(m.name)||0)+1));next.members.forEach(m=>{ordinals.set(m.name,(ordinals.get(m.name)||0)+1);m.sameNameCount=totals.get(m.name);m.displayName=m.sameNameCount>1?`${m.name} · ${ordinals.get(m.name)}`:m.name;});this.history.push(copy(this.state));this.history=this.history.slice(-20);this.state=next;this.batchId=null;this._patchCache=null;return this.state;
   }
-  undo(){if(this.pending||!this.history.length)return false;const previous=this.history.at(-1),merged=mergeRemote(this.base,previous,this.latest);this.history.pop();this.state=merged.state;this.base=merged.base;this.remoteConflicts=merged.conflicts;this.batchId=null;return true;}
+  undo(){if(this.pending||!this.history.length)return false;const previous=this.history.at(-1),merged=mergeRemote(this.base,previous,this.latest);this.history.pop();this.state=merged.state;this.base=merged.base;this.remoteConflicts=merged.conflicts;this.batchId=null;this._patchCache=null;return true;}
   reset(){if(this.pending)return;this.replace(this.latest);}
   async sync(){
     if(this.pending)return false;this.pending=true;
