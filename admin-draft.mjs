@@ -17,9 +17,35 @@ export function adminPatch(base,draft){
   if(!equal(base.snapshots,draft.snapshots))patch.snapshots={before:base.snapshots,after:draft.snapshots};
   return patch;
 }
+function mergeRemote(base,local,latest){
+  const patch=adminPatch(base,local),next=copy(latest),baseline=copy(latest);let conflicts=0;
+  for(const row of patch.update){
+    const current=latest.members.find(m=>m.id===row.id);
+    if(!current){baseline.members.push(copy(member(base,row.id)));next.members.push(copy(member(local,row.id)));conflicts++;continue;}
+    for(const key of Object.keys(row.after))if(!equal(value(current,key),row.after[key])){
+      member(next,row.id)[key]=copy(row.after[key]);member(baseline,row.id)[key]=copy(row.before[key]);if(!equal(value(current,key),row.before[key]))conflicts++;
+    }
+  }
+  for(const row of patch.remove){const current=latest.members.find(m=>m.id===row.id);if(!current)continue;if(!equal(editable(current),row.before))conflicts++;next.members=next.members.filter(m=>m.id!==row.id);Object.assign(member(baseline,row.id),copy(row.before));}
+  for(const row of patch.create){const current=latest.members.find(m=>m.id===row.id);if(current&&equal(editable(current),editable(row)))continue;baseline.members=baseline.members.filter(m=>m.id!==row.id);next.members=next.members.filter(m=>m.id!==row.id);next.members.push(copy(member(local,row.id)));if(current)conflicts++;}
+  for(const key of ['settings','snapshots'])if(patch[key]&&!equal(patch[key].after,latest[key])){next[key]=copy(patch[key].after);baseline[key]=copy(patch[key].before);if(!equal(patch[key].before,latest[key]))conflicts++;}
+  validate(next);const totals=new Map(),ordinals=new Map();next.members.forEach(m=>totals.set(m.name,(totals.get(m.name)||0)+1));next.members.forEach(m=>{ordinals.set(m.name,(ordinals.get(m.name)||0)+1);m.sameNameCount=totals.get(m.name);m.displayName=m.sameNameCount>1?`${m.name} · ${ordinals.get(m.name)}`:m.name;});
+  return {state:next,base:baseline,conflicts};
+}
 export class AdminDraft{
   constructor(state,send){this.send=send;this.pending=false;this.replace(state);}
-  replace(state){this.base=copy(state);this.state=copy(state);this.history=[];this.batchId=null;}
+  replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this.batchId=null;}
+  receive(latest){
+    if(this.pending||this.batchId)return false;if(latest.revision<=this.latest.revision)return true;
+    try{const merged=mergeRemote(this.base,this.state,latest),history=this.history.map(item=>mergeRemote(this.base,item,latest).state);this.base=merged.base;this.state=merged.state;this.history=history;this.latest=copy(latest);this.remoteConflicts=merged.conflicts;return true;}catch(_){return false;}
+  }
+  confirmDrop(result,patch){
+    const latest=result.revision>=this.latest.revision?result:this.latest;
+    for(const row of [...patch.update,...patch.create]){const saved=latest.members.find(m=>m.id===row.id);if(!saved)continue;let base=this.base.members.find(m=>m.id===row.id);if(!base){this.base.members.push(copy(saved));base=this.base.members.at(-1);}base.placement=saved.placement||null;}
+    if(patch.settings){if(latest.settings.boardOrder)this.base.settings.boardOrder=copy(latest.settings.boardOrder);else delete this.base.settings.boardOrder;}
+    if(latest.revision===this.latest.revision)return;
+    if(!this.receive(latest)){this.latest=copy(latest);this.base.revision=latest.revision;}
+  }
   get patch(){return adminPatch(this.base,this.state);}
   get summary(){const p=this.patch;return {created:p.create.length,updated:p.update.length,removed:p.remove.length,settings:!!p.settings,snapshots:!!p.snapshots};}
   get dirty(){const s=this.summary;return !!(s.created||s.updated||s.removed||s.settings||s.snapshots);}
@@ -42,8 +68,8 @@ export class AdminDraft{
     else throw new Error('지원하지 않는 임시 편집입니다.');
     validate(next);const totals=new Map(),ordinals=new Map();next.members.forEach(m=>totals.set(m.name,(totals.get(m.name)||0)+1));next.members.forEach(m=>{ordinals.set(m.name,(ordinals.get(m.name)||0)+1);m.sameNameCount=totals.get(m.name);m.displayName=m.sameNameCount>1?`${m.name} · ${ordinals.get(m.name)}`:m.name;});this.history.push(copy(this.state));this.history=this.history.slice(-20);this.state=next;this.batchId=null;return this.state;
   }
-  undo(){if(this.pending||!this.history.length)return false;this.state=this.history.pop();this.batchId=null;return true;}
-  reset(){if(this.pending)return;this.state=copy(this.base);this.history=[];this.batchId=null;}
+  undo(){if(this.pending||!this.history.length)return false;const previous=this.history.at(-1),merged=mergeRemote(this.base,previous,this.latest);this.history.pop();this.state=merged.state;this.base=merged.base;this.remoteConflicts=merged.conflicts;this.batchId=null;return true;}
+  reset(){if(this.pending)return;this.replace(this.latest);}
   async sync(){
     if(this.pending)return false;this.pending=true;
     try{if(this.base.schemaVersion<9){const latest=await this.send('getState',{fresh:true});if(!(latest?.schemaVersion>=9))throw new Error('관리자 일괄 반영을 위해 최신 Code.gs를 저장하고 현재 웹 앱 배포를 새 버전으로 갱신해 주세요. 임시 변경은 유지했습니다.');this.base.schemaVersion=latest.schemaVersion;this.state.schemaVersion=latest.schemaVersion;}this.batchId||=crypto.randomUUID();const result=await this.send('adminSync',{batchId:this.batchId,patch:this.patch});this.replace(result);return true;}finally{this.pending=false;}

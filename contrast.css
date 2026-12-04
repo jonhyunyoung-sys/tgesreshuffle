@@ -1,0 +1,73 @@
+/* Shared last-layer accents: distinguish state with borders as well as color. */
+:root{
+  --focus-blue:#1d4ed8;
+  --focus-blue-soft:#eff6ff;
+  --drag-orange:#c2410c;
+  --drag-soft:#fff7ed;
+  --find-purple:#a21caf;
+}
+.button.primary,.button[aria-pressed=true],.login-tabs button.active{
+  background:var(--focus-blue);border-color:var(--focus-blue);color:#fff;font-weight:750;
+}
+.button.primary:hover:not(:disabled){background:#1e40af;border-color:#1e40af}
+.tabs .tab.active,.admin-tabs .tab.active{
+  color:var(--focus-blue);background:var(--focus-blue-soft);border-bottom:3px solid var(--focus-blue);font-weight:800;
+}
+:where(button,input,select,textarea,a,summary):focus-visible{
+  outline:3px solid var(--focus-blue);outline-offset:3px;
+}
+@media screen{
+  .teacher-page .teacher-board .slot.my-slot{
+    background:var(--focus-blue-soft);border:3px solid var(--focus-blue);
+  }
+  .teacher-page .teacher-board .own-card{
+    background:var(--focus-blue);color:#fff;border:2px solid #1e3a8a;
+    box-shadow:inset 4px 0 0 #facc15;font-weight:800;
+  }
+  .teacher-page .teacher-board .own-card .teacher-name{color:#fff;font-weight:800}
+  .teacher-page .teacher-board .own-card:focus{outline:3px solid var(--find-purple);outline-offset:2px}
+  .teacher-page .teacher-board .peer-card{background:#fff;color:#111827;border-color:#94a3b8}
+  .teacher-page.board-ready .my-position.quick-position{
+    background:var(--focus-blue-soft);border:2px solid var(--focus-blue);color:#172554;
+  }
+  .board .slot.drag-over,.board .slot.dragover{
+    background:var(--drag-soft);outline:4px dashed var(--drag-orange);outline-offset:-4px;
+  }
+  .board .board-drop-before{border-left:5px dashed var(--drag-orange)!important}
+  .board .board-drop-after{border-right:5px dashed var(--drag-orange)!important}
+  .board .teacher-card.changed{
+    outline:3px solid var(--drag-orange);outline-offset:1px;
+  }
+  .board .teacher-card.is-editing{
+    outline:3px solid var(--focus-blue);outline-offset:1px;
+  }
+  .board .teacher-card.located,.teacher-page .teacher-board .own-card.located:focus{
+    outline:4px solid var(--find-purple);outline-offset:3px;box-shadow:0 0 0 7px #fff;
+  }
+  .touch-drag-ghost{background:var(--focus-blue);color:#fff;border:3px solid #facc15}
+  .teacher-page #draft-status[data-status=saved]{background:#166534;color:#fff;border:1px solid #14532d}
+  .teacher-page #draft-status[data-status=saving]{background:#1d4ed8;color:#fff;border:1px solid #1e3a8a}
+  .teacher-page #draft-status[data-status=pending]{background:#fef3c7;color:#92400e;border:2px solid #92400e}
+  .teacher-page #draft-status[data-status=error]{background:#b91c1c;color:#fff;border:2px solid #7f1d1d}
+  .quick-status[data-status=pending]:not(:empty){background:#fef3c7;color:#78350f;border-left:5px solid #b45309;padding:6px 8px;font-weight:750}
+  .quick-status[data-status=error]:not(:empty){background:#fee2e2;color:#991b1b;border-left:5px solid #b91c1c;padding:6px 8px;font-weight:750}
+  .teacher-page .teacher-board .slot.over .slot-count{background:#991b1b;color:#fff;border-radius:4px;padding:1px 3px;font-weight:800}
+  .control-toggle{background:#1d4ed8;border:2px solid #1e3a8a;color:#fff}
+  .control-toggle[data-status=error]{background:#b91c1c;border-color:#7f1d1d}
+  .control-toggle[data-status=pending] .control-status{background:#facc15;border-color:#713f12}
+  .control-toggle[data-status=saving] .control-status{background:#fff;border-color:#1e3a8a}
+  .admin-page .board .teacher-card[data-color=red]{--card-fill:#fecaca;--card-edge:#b91c1c}
+  .admin-page .board .teacher-card[data-color=orange]{--card-fill:#fed7aa;--card-edge:#9a3412}
+  .admin-page .board .teacher-card[data-color=yellow]{--card-fill:#fde047;--card-edge:#854d0e}
+  .admin-page .board .teacher-card[data-color=green]{--card-fill:#bbf7d0;--card-edge:#166534}
+  .admin-page .board .teacher-card[data-color=blue]{--card-fill:#bfdbfe;--card-edge:#1e40af}
+  .admin-page .board .teacher-card[data-color=purple]{--card-fill:#ddd6fe;--card-edge:#6b21a8}
+  .admin-page .board .teacher-card[data-color=gray]{--card-fill:#cbd5e1;--card-edge:#475569}
+  .admin-page .board .teacher-card[data-color]:not([data-color=""]){background:var(--card-fill);border-color:var(--card-edge);border-left-width:6px;color:#111827}
+  .admin-page .board .teacher-card[data-color]:not([data-color=""]) .teacher-name{color:#111827}
+}
+@media(forced-colors:active){
+  .teacher-page .teacher-board .own-card{background:Highlight;color:HighlightText;border-color:Highlight}
+  .teacher-page .teacher-board .own-card .teacher-name{color:HighlightText}
+  .board .slot.my-slot,.board .teacher-card.changed,.board .teacher-card.located{outline-color:Highlight}
+}

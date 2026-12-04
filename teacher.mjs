@@ -1,4 +1,5 @@
 import {LiveCadence} from './live-cadence.mjs';
+import {createBoardUpdates} from './board-updates.mjs';
 import {createSchoolEntry} from './school-entry.mjs';
 import {initialTeacherLayout} from './teacher-layout.mjs';
 import {createTouchCardDrag} from './touch-card-drag.mjs';
@@ -24,9 +25,10 @@ const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:scree
 const mobileView=window.matchMedia?.('(max-width: 1024px), (pointer: coarse)')?.matches===true;
 const layoutKey=mobileView?'jarimoeum-teacher-layout-mobile-v1':'jarimoeum-teacher-layout',savedLayout=storage.getItem(layoutKey);
 let layout=initialTeacherLayout(savedLayout,mobileView);if(mobileView&&!['fit','screen'].includes(savedLayout))boardZoom.set(1);
-const touchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{canDrag:()=>!!draft&&!!state?.settings.accepting,onDrop:move});
+const touchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{canDrag:()=>!!draft&&!!state?.settings.accepting,onDrop:move,onStart:()=>autosave?.pause(),onFinish:()=>autosave?.resume()});
 let draft=null,autosave=null,pollTimer=0,renderTimer=0;const cadence=new LiveCadence();
 const teacherRequest=createTeacherTransport({apiUrl:isDemo?'':window.APP_CONFIG.apiUrl,fallback:request});
+const boardUpdates=createBoardUpdates({storage,onChange:hint=>{if(draft&&(hint.schoolId||'legacy')===scope&&hint.revision>draft.server.revision){cadence.activity();schedulePoll(200);}}});
 const schoolEntry=createSchoolEntry({invite,storage,identityKey,legacyKeys:[`jarimoeum-entry-v1-${isDemo?'demo':'live'}`,`jarimoeum-entry-v1-${isDemo?'demo':'live'}-legacy`],request:teacherRequest});
 const outboxStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v),removeItem:k=>localStorage.removeItem(k)};
 let auth=null,state=null,entering=false,restoring=false,reading=false,uncertain=false,epoch=0,message='',font=110,toastTimer;
@@ -36,7 +38,7 @@ function clearAuth(){touchDrag.cancel();autosave?.dispose();autosave=null;clearT
 function installDraft(initial){
   if(initial.school?.name)$('#entry-title').textContent=initial.school.name+' · 선생님 입장';
   autosave?.dispose();const model=new TeacherLiveDraft(initial,auth.session.memberId,sendDraft);draft=model;
-  autosave=new TeacherAutosave(model,{storage:outboxStorage,key:`jarimoeum-teacher-outbox-v1-${isDemo?'demo':'live'}-${scope}-${model.memberId}`,onStatus:()=>{if(draft===model)updateStatus();},onState:()=>{if(draft===model)queueRender();}});state=model.state;
+  autosave=new TeacherAutosave(model,{storage:outboxStorage,key:`jarimoeum-teacher-outbox-v1-${isDemo?'demo':'live'}-${scope}-${model.memberId}`,onStatus:()=>{if(draft===model)updateStatus();},onSaved:()=>{if(draft===model)boardUpdates.publish(model.server);},onState:()=>{if(draft===model)queueRender();}});state=model.state;
   if(model.needsSync)autosave.changed(500);schedulePoll();
 }
 function queueRender(){clearTimeout(renderTimer);if(dragging||touchDrag.engaged){updateStatus();renderTimer=setTimeout(queueRender,120);return;}render();}
@@ -55,8 +57,8 @@ function openPanel(title,id){open(title,'');$('#dialog-body').append($('#'+id));
 dialog.addEventListener('close',releasePanel);
 function updateStatus(){
   if(!draft)return;const status=autosave?.status||{},pending=draft.needsSync,busy=!!status.saving,error=status.error;
-  $('#draft-status').textContent=error?(status.retrying?'재시도 대기':'저장 확인'):busy?'저장 중':pending?'저장 대기':'저장됨';$('#draft-status').classList.toggle('pending',pending||!!error);
-  const text=error?error.message+(status.retrying?' 잠시 후 자동으로 다시 시도합니다.':''):busy?'백그라운드에서 저장 중입니다. 계속 편집할 수 있습니다.':pending?'변경 내용을 자동 저장합니다.':'자동 저장되었습니다.';
+  $('#draft-status').textContent=error?(status.retrying?'재시도 대기':'저장 확인'):status.paused?'이동 중':busy?'저장 중':pending?'저장 대기':'저장됨';$('#draft-status').classList.toggle('pending',pending||!!error);$('#draft-status').dataset.status=error?'error':busy?'saving':pending?'pending':'saved';
+  const text=status.paused?'드래그 중입니다. 카드를 놓으면 저장을 재개합니다.':error?error.message+(status.retrying?' 잠시 후 자동으로 다시 시도합니다.':''):busy?'백그라운드에서 저장 중입니다. 계속 편집할 수 있습니다.':pending?'변경 내용을 자동 저장합니다.':'자동 저장되었습니다.';
   $('#menu-state').textContent=error?(status.retrying?'연결을 확인하고 자동 재시도합니다.':'저장 확인이 필요합니다.'):busy?'자동 저장 중':pending?'자동 저장 대기':'자동 저장됨';$('#save-status').textContent=text;$('#save-status').classList.toggle('failed',!!error);
   const previousQuick=$('#quick-status').textContent;$('#quick-status').textContent=status.storageFailed&&pending?'임시 보관 불가 · 이 화면을 닫기 전 저장을 확인하세요.':error?(status.retrying?'연결 대기 · 자동으로 다시 저장합니다.':'자동 저장 확인 필요 · 메뉴의 저장에서 확인'):'';$('#quick-status').dataset.status=error?'error':pending?'pending':'saved';
   controlMenu.update({ready:true,pending,saving:busy,error:!!error});$('#reset-draft').disabled=!draft.history.length||!state.settings.accepting;$('#save-confirm').disabled=busy;
@@ -108,7 +110,7 @@ async function sendDraft(action,payload){
 async function refresh(quiet=false){
   if(!auth||reading||dragging||touchDrag.active)return;reading=true;updateStatus();try{if(!draft)await restoreSession();else await autosave.refresh();message='목록을 새로고침했습니다.';if(!quiet)toast(message);queueRender();}catch(error){if(!draft){clearAuth();$('#entry-form .form-error').textContent=error.message;}else{message=error.message;toast(error.message,true);updateStatus();}}finally{reading=false;if(draft)updateStatus();}
 }
-function move(placement){if(!draft||!state.settings.accepting)return;if(draft.move(placement)){epoch++;dialog.close();changed(250);render();}}
+function move(placement){if(!draft||!state.settings.accepting)return;if(draft.move(placement)){epoch++;dialog.close();changed(0);render();autosave?.flush().catch(()=>{});}}
 async function apply(){
   if(!autosave)return;try{await autosave.drain({retry:true,force:true});toast('자동 저장 완료 · 최신자료를 확인했습니다.');queueRender();}catch(error){toast(error.message,true);updateStatus();}
 }
@@ -143,11 +145,11 @@ $('#account').onclick=()=>{if(draft){$('#memo-error').textContent='';openPanel('
 $('#font-down').onclick=()=>{font=Math.max(100,font-10);storage.setItem('jarimoeum-teacher-font',font);render();};$('#font-up').onclick=()=>{font=Math.min(160,font+10);storage.setItem('jarimoeum-teacher-font',font);render();};
 // 보드의 카드·자리 터치는 팝업이나 이동을 실행하지 않습니다.
 let dragging=false;
-$('#board').addEventListener('dragstart',e=>{if(e.defaultPrevented)return;if(!e.target.closest('[data-own-card]')||!state.settings.accepting)return e.preventDefault();dragging=true;dragScroll.start();e.dataTransfer.setData('application/x-jarimoeum-own','own');e.dataTransfer.effectAllowed='move';});
+$('#board').addEventListener('dragstart',e=>{if(e.defaultPrevented)return;if(!e.target.closest('[data-own-card]')||!state.settings.accepting)return e.preventDefault();dragging=true;autosave?.pause();dragScroll.start();e.dataTransfer.setData('application/x-jarimoeum-own','own');e.dataTransfer.effectAllowed='move';});
 $('#board').addEventListener('dragover',e=>{if(dragging){const slot=e.target.closest('[data-slot]');if(slot){e.preventDefault();slot.classList.add('drag-over');}}});
 $('#board').addEventListener('dragleave',e=>e.target.closest('[data-slot]')?.classList.remove('drag-over'));
-$('#board').addEventListener('dragend',()=>{dragging=false;document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));});
-$('#board').addEventListener('drop',e=>{const slot=e.target.closest('[data-slot]');if(dragging&&slot){e.preventDefault();dragging=false;move(slot.dataset.slot);}});
+$('#board').addEventListener('dragend',()=>{dragging=false;document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));autosave?.resume();});
+$('#board').addEventListener('drop',e=>{const slot=e.target.closest('[data-slot]');if(dragging&&slot){e.preventDefault();dragging=false;move(slot.dataset.slot);autosave?.resume();}});
 // 사용자 조작은 즉시 로컬 적용하고 저장과 현황 조회는 백그라운드에서 직렬 처리합니다.
 window.addEventListener('beforeunload',event=>{if(draft?.needsSync||autosave?.status.saving){event.preventDefault();event.returnValue='';}});
 async function init(){
