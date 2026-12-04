@@ -1,5 +1,6 @@
 import {CARD_COLORS} from './inline-card.mjs';
 import {copy,groups} from './core.mjs';
+import {expandAdminPositions} from './admin-positions.mjs';
 const fields=['name','placement','note','privateNote','adminColor','identityNote','identityStatus','identityReviewedAt'];
 const value=(m,key)=>key==='placement'||key==='identityReviewedAt'?(m[key]||null):key==='identityStatus'?(m[key]||'none'):(m[key]||'');
 const editable=m=>Object.fromEntries(fields.map(key=>[key,value(m,key)]));
@@ -36,6 +37,7 @@ export class AdminDraft{
   constructor(state,send){this.send=send;this.pending=false;this.replace(state);}
   replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this.batchId=null;this._patchCache=null;}
   receive(latest){
+    latest=expandAdminPositions(this.latest,latest);
     if(this.pending||this.batchId)return false;if(latest.revision<=this.latest.revision)return true;
     try{const merged=mergeRemote(this.base,this.state,latest),history=this.history.map(item=>mergeRemote(this.base,item,latest).state);this.base=merged.base;this.state=merged.state;this.history=history;this.latest=copy(latest);this.remoteConflicts=merged.conflicts;this._patchCache=null;return true;}catch(_){return false;}
   }

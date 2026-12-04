@@ -1,4 +1,5 @@
 import {LiveCadence} from './live-cadence.mjs';
+import {createAdminBoardRenderer as createBoardRenderer} from './admin-board-render.mjs';
 import {createBoardUpdates} from './board-updates.mjs';
 import {createSchoolEntry} from './school-entry.mjs';
 import {initialTeacherLayout} from './teacher-layout.mjs';
@@ -16,6 +17,7 @@ import {entryIdentity,identityForMember,rememberEntry,rememberedIdentity,forgetA
 import {groups,escapeHtml as h} from './core.mjs';
 import {teacherBoardHtml,ownPlacementLabel,visibilityLabels,slotOccupancy} from './teacher-board.mjs';
 const $=s=>document.querySelector(s),dialog=$('#dialog');
+const boardRenderer=createBoardRenderer($('#board'));
 const invite=teacherInvite(location.hash),scope=invite?.schoolId||'legacy';const inviteReady=!!invite||isDemo;
 const sessionKey=`jarimoeum-teacher-session-v2-${isDemo?'demo':'live'}-${scope}`,identityKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}-${scope}`;
 const storage={getItem:k=>{try{return localStorage.getItem(k);}catch(_){return null;}},setItem:(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}}};
@@ -44,9 +46,10 @@ function installDraft(initial){
 function queueRender(){clearTimeout(renderTimer);if(dragging||touchDrag.engaged){updateStatus();renderTimer=setTimeout(queueRender,120);return;}render();}
 function schedulePoll(delay=cadence.delay()){
   clearTimeout(pollTimer);if(!auth||!autosave)return;
+  delay=Math.max(delay,cadence.minimumWait());
   pollTimer=setTimeout(async()=>{const started=Date.now();
     if(document.visibilityState==='hidden'||globalThis.navigator?.onLine===false){schedulePoll(45000);return;}
-    if(!dragging&&!touchDrag.engaged&&!draft.needsSync&&!draft.pending){try{const changed=await autosave.poll();cadence.record({changed,latency:Date.now()-started});}catch(_){cadence.record({failed:true});}}
+    if(!dragging&&!touchDrag.engaged&&!draft.needsSync&&!draft.pending){try{const changed=await autosave.poll();cadence.record({changed,latency:Date.now()-started,pollAfterMs:draft.pollAfterMs});}catch(_){cadence.record({failed:true});}}
     schedulePoll();
   },delay);pollTimer?.unref?.();
 }
@@ -70,7 +73,7 @@ function render(){
   document.documentElement.style.setProperty('--font-scale',font/100);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;$('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;screenFit.schedule();$('#entry-form').hidden=!inviteReady||restoring;if(!ready)return;
   const own=draft.own;if(!own){clearAuth();return;}$('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
   $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 현황은 백그라운드에서 주기적으로 갱신됩니다.':'희망 입력이 마감되었습니다.';$('#choose').disabled=!state.settings.accepting;for(const id of ['account','logout','refresh','find-me','view-button','apply'])$('#'+id).disabled=false;
-  for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);updateStatus();if(!dragging&&!touchDrag.active)$('#board').innerHTML=teacherBoardHtml(state,own.id);
+  for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);updateStatus();if(!dragging&&!touchDrag.active&&boardRenderer.render(teacherBoardHtml(state,own.id)))screenFit.schedule();
 }
 function requireServer(result){if(!(result?.schemaVersion>=5))throw new Error('교사 전용 화면을 사용하려면 관리자가 최신 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해야 합니다.');}
 function acceptEntry(result,identity,name){

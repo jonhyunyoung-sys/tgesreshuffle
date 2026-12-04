@@ -95,6 +95,7 @@ function updateDropStatus(){
 }
 function scheduleAdminPoll(delay=adminCadence.delay()){
   clearTimeout(adminPollTimer);if(!auth||!adminDraft)return;
+  delay=Math.max(delay,adminCadence.minimumWait());
   adminPollTimer=setTimeout(async()=>{await pollAdmin();scheduleAdminPoll();},delay);adminPollTimer?.unref?.();
 }
 function receiveAdminIncoming(){
@@ -107,10 +108,10 @@ async function pollAdmin(){
   if(!auth||!adminDraft||adminPollRunning||adminDropSave?.pending||adminDropSave?.running||busy||refreshing||document.visibilityState==='hidden'||globalThis.navigator?.onLine===false)return;
   receiveAdminIncoming();const model=adminDraft,token=auth.token,known=adminIncoming||model.latest,started=Date.now();adminPollRunning=true;
   try{
-    const result=await request('getState',{token,knownRevision:known.revision,knownViewRevision:known.viewRevision||0});
+    const result=await request('getState',{token,compact:true,knownRevision:known.revision,knownViewRevision:known.viewRevision||0});
     if(auth?.token!==token||adminDraft!==model)return;
     adminCheckedAt=Date.now();
-    adminCadence.record({changed:!result.unchanged,latency:Date.now()-started});
+    adminCadence.record({changed:!result.unchanged,latency:Date.now()-started,pollAfterMs:result.pollAfterMs});
     if(!result.unchanged&&result.revision>model.latest.revision){adminIncoming=result;adminLiveMessage='새 자료 수신 · 현재 조작이 끝나면 표시합니다';receiveAdminIncoming();}
     if(!adminIncoming)adminLiveMessage=model.remoteConflicts?'자동 갱신 · 같은 항목의 변경 충돌은 반영 시 확인합니다':'자동 갱신 중';
     if(!busy)$('#sync-label').textContent=adminLiveMessage+' · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});

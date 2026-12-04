@@ -39,7 +39,7 @@ export class TeacherLiveDraft extends TeacherDraft{
   }
   async reload(){
     if(this.pending)return false;if(this.needsSync)throw new Error('자동 저장이 끝난 뒤 목록을 새로고침하세요.');this.pending=true;const versions={...this.versions},base=values(this.saved);
-    try{const result=await this.send('getState',{knownRevision:this.server.revision,...(this.server.schemaVersion>=11?{compact:true,knownViewRevision:this.server.viewRevision||0}:{})});if(result.unchanged)return false;
+    try{const result=await this.send('getState',{knownRevision:this.server.revision,...(this.server.schemaVersion>=11?{compact:true,knownViewRevision:this.server.viewRevision||0}:{})});this.pollAfterMs=result.pollAfterMs||0;if(result.unchanged)return false;
       const expanded=this.expand(result),changed=result.kind!=='positions'||JSON.stringify(this.server.occupancy)!==JSON.stringify(expanded.occupancy)||expanded.members.some(m=>{const old=this.server.members.find(v=>v.id===m.id);return !old||LIVE_FIELDS.some(k=>value(old,k)!==value(m,k));});this.merge(expanded,versions,{readBase:base});return changed;
     }finally{this.pending=false;}
   }
