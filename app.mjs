@@ -9,6 +9,7 @@ import {cardValues,cardEditPayload,inlineCardHtml} from './inline-card.mjs';
 import {AdminDraft} from './admin-draft.mjs';
 import {AdminDropAutosave} from './admin-drop-autosave.mjs';
 import {createAdminBoardRenderer} from './admin-board-render.mjs';
+import {createAdminWheel} from './admin-wheel.mjs';
 import {createTouchCardDrag} from './touch-card-drag.mjs';
 import {createTeacherTransport as createBackgroundTransport} from './teacher-transport.mjs';
 import {sharingFormHtml} from './sharing-ui.mjs';
@@ -29,6 +30,7 @@ let boardDrag=null,inlineEditor=null;
 let adminPollTimer=0,adminPollRunning=false,adminIncoming=null,cardDragging=false,adminLiveMessage='',adminCheckedAt=0,adminDropSave=null;const adminCadence=new LiveCadence();
 const screenFit=createScreenFit($('#board'),$('#board-viewport'),$('#screen-fit-status')),dragScroll=createDragScroll($('#board'));
 const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:screenFit.schedule,storageKey:'jarimoeum-zoom-admin'});
+createAdminWheel($('#board-viewport'));
 const adminTouchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{
   cardSelector:'[data-card-member]',scrollPage:true,canDrag:()=>!!adminDraft&&admin()&&!busy,
   canStart:(card,event)=>!card.classList.contains('is-editing')&&!event.target.closest('input,textarea,select,summary,button:not(.card-main),.teacher-card-actions'),
