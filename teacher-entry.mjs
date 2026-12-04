@@ -16,6 +16,13 @@ export function rememberEntry(enteredName,identity,member,storage,storageKey){
   const entries=readEntries(storage,storageKey),names=[...new Set([normalizeTeacherName(enteredName),normalizeTeacherName(member.name)])];
   const kept=entries.filter(item=>!names.includes(item.name));
   for(const name of names)kept.push({name,key:identity.key,memberId:member.id});saveEntries(storage,storageKey,kept.slice(-1000));
+  try{storage.setItem(storageKey+'-last',JSON.stringify({name:normalizeTeacherName(member.name),key:identity.key,memberId:member.id}));}catch(_){}
 }
+export function rememberedIdentity(storage,storageKey){
+  const entries=readEntries(storage,storageKey);let saved;
+  try{const raw=storage.getItem(storageKey+'-last');if(raw!==null){saved=JSON.parse(raw);if(!saved)return null;return entries.find(e=>e.key===saved.key&&e.memberId===saved.memberId)||null;}}catch(_){return null;}
+  return [...entries].reverse().find(e=>typeof e.memberId==='string'&&e.memberId)||null;
+}
+export function forgetAutoEntry(storage,storageKey){try{storage.setItem(storageKey+'-last','null');}catch(_){} }
 export function newPersonIdentity(name){return {name:normalizeTeacherName(name),key:crypto.randomUUID()+crypto.randomUUID(),memberId:null};}
 export function identityForMember(name,memberId,storage,storageKey){return readEntries(storage,storageKey).find(item=>item.memberId===memberId)||entryIdentity(name,storage,storageKey);}

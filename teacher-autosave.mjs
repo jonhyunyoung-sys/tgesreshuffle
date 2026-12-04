@@ -6,7 +6,7 @@ export class TeacherAutosave{
   persist(){try{if(!this.storage||!this.key)return;if(this.draft.needsSync)this.storage.setItem(this.key,JSON.stringify(this.draft.snapshot()));else this.storage.removeItem(this.key);}catch(_){this.storageFailed=true;}}
   changed(delay=450){
     if(this.disposed)return;this.persist();if(!this.draft.needsSync){this.error=null;this.blocked=false;this.failures=0;this.clearTimer(this.retryTimer);this.retryTimer=null;}
-    if(this.error&&['CONFLICT','CLOSED','FORBIDDEN','UNAUTHORIZED','AUTH','SERVER_UPDATE'].includes(this.error.code))this.blocked=true;else if(this.error){this.error=null;this.failures=0;this.blocked=false;}
+    if(this.error&&['CONFLICT','CLOSED','FORBIDDEN','UNAUTHORIZED','AUTH','ENTRY_NOT_FOUND','SERVER_UPDATE'].includes(this.error.code))this.blocked=true;else if(this.error){this.error=null;this.failures=0;this.blocked=false;}
     this.clearTimer(this.timer);this.timer=null;if(!this.draft.needsSync){this.firstChange=0;this.notify();return;}this.firstChange||=this.now();
     if(!this.blocked&&!this.running&&!this.retryTimer&&this.draft.needsSync)this.timer=this.setTimer(()=>{this.timer=null;this.flush().catch(()=>{});},Math.min(delay,Math.max(0,2500-(this.now()-this.firstChange))));this.notify();
   }
