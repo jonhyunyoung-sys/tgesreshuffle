@@ -17,3 +17,23 @@
 }
 
 .teacher-page [data-own-card]{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}.touch-drag-source{opacity:.4}.touch-drag-ghost{position:fixed;top:0;left:0;z-index:120;pointer-events:none;padding:8px 14px;min-width:90px;max-width:180px;border:2px solid #35704a;border-radius:9px;background:#fff;color:#234b40;font:700 16px/1.5 system-ui,sans-serif;text-align:center;box-shadow:0 5px 20px #173a3440;overflow-wrap:anywhere}.teacher-page .teacher-board .slot.drag-over{outline:3px solid #35704a;outline-offset:1px;background:#e4f5e8}.teacher-page [data-touch-dragging=true]{user-select:none;-webkit-user-select:none}
+
+/* Per-column colors stay attached to the configured group when boards are reordered. */
+.teacher-page .teacher-board>.column[data-column-tone="0"]{--column-head-color:#475569;--column-surface:#f1f5f9;--column-edge:#94a3b8}
+.teacher-page .teacher-board>.column[data-column-tone="1"]{--column-head-color:#9f1239;--column-surface:#fff1f2;--column-edge:#fda4af}
+.teacher-page .teacher-board>.column[data-column-tone="2"]{--column-head-color:#9a3412;--column-surface:#fff7ed;--column-edge:#fdba74}
+.teacher-page .teacher-board>.column[data-column-tone="3"]{--column-head-color:#854d0e;--column-surface:#fefce8;--column-edge:#eab308}
+.teacher-page .teacher-board>.column[data-column-tone="4"]{--column-head-color:#166534;--column-surface:#f0fdf4;--column-edge:#86efac}
+.teacher-page .teacher-board>.column[data-column-tone="5"]{--column-head-color:#115e59;--column-surface:#f0fdfa;--column-edge:#5eead4}
+.teacher-page .teacher-board>.column[data-column-tone="6"]{--column-head-color:#3730a3;--column-surface:#eef2ff;--column-edge:#a5b4fc}
+.teacher-page .teacher-board>.column[data-column-tone="7"]{--column-head-color:#6b21a8;--column-surface:#faf5ff;--column-edge:#d8b4fe}
+.teacher-page .teacher-board>.column[data-column-tone="8"]{--column-head-color:#155e75;--column-surface:#ecfeff;--column-edge:#67e8f9}
+.teacher-page .teacher-board>.column[data-column-tone="9"]{--column-head-color:#86198f;--column-surface:#fdf4ff;--column-edge:#f0abfc}
+.teacher-page .teacher-board>.column[data-column-tone="10"]{--column-head-color:#1e40af;--column-surface:#eff6ff;--column-edge:#93c5fd}
+.teacher-page .teacher-board>.column[data-column-tone="11"]{--column-head-color:#334155;--column-surface:#f8fafc;--column-edge:#cbd5e1}
+.teacher-page .teacher-board>.column{background:var(--column-surface,#f1f5f9);border-color:var(--column-edge,#94a3b8)}
+.teacher-page .teacher-board .column-head{background:var(--column-head-color,#475569);color:#fff;text-align:center;border-bottom:2px solid var(--column-edge,#94a3b8)}
+.teacher-page .teacher-board .column-head h2,.teacher-page .teacher-board .group-occupancy{color:#fff}
+.teacher-page .teacher-board .column-head h2{font-weight:800}
+.teacher-page .teacher-board .slot:not(.my-slot):not(.drag-over){background:#fff;border-color:#cbd5e1}
+.teacher-page .teacher-board .teacher-card .teacher-name{display:block;width:100%;text-align:center}
