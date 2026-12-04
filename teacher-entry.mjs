@@ -18,3 +18,4 @@ export function rememberEntry(enteredName,identity,member,storage,storageKey){
   for(const name of names)kept.push({name,key:identity.key,memberId:member.id});saveEntries(storage,storageKey,kept.slice(-1000));
 }
 export function newPersonIdentity(name){return {name:normalizeTeacherName(name),key:crypto.randomUUID()+crypto.randomUUID(),memberId:null};}
+export function identityForMember(name,memberId,storage,storageKey){return readEntries(storage,storageKey).find(item=>item.memberId===memberId)||entryIdentity(name,storage,storageKey);}

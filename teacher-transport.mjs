@@ -1,0 +1,6 @@
+export function createTeacherTransport({apiUrl='',fallback,WorkerClass=globalThis.Worker}={}){
+  let worker=null,serial=0,failed=false;const pending=new Map();
+  function fail(){failed=true;worker?.terminate();worker=null;for(const p of pending.values()){const error=new Error('백그라운드 통신이 중단되었습니다. 다시 연결합니다.');error.code='NETWORK';p.reject(error);}pending.clear();}
+  function setup(){if(worker||failed||!apiUrl||!WorkerClass)return;try{worker=new WorkerClass(new URL('./teacher-network-worker.mjs',import.meta.url),{type:'module'});worker.addEventListener('message',event=>{const {id,ok,data,error}=event.data,p=pending.get(id);if(!p)return;pending.delete(id);if(ok)p.resolve(data);else{const e=new Error(error.message);e.code=error.code;p.reject(e);}});worker.addEventListener('error',fail);worker.addEventListener('messageerror',fail);}catch(_){failed=true;worker=null;}}
+  return (action,payload={})=>{setup();if(!worker)return fallback(action,payload);const id=++serial;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});try{worker.postMessage({id,apiUrl,action,payload});}catch(_){pending.delete(id);fail();Promise.resolve(fallback(action,payload)).then(resolve,reject);}});};
+}
