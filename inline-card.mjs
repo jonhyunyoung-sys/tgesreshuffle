@@ -8,7 +8,7 @@ export function cardEditPayload(member,values){
   return payload;
 }
 export function inlineCardHtml(member,settings,values=cardValues(member),error=''){
-  return `<form class="inline-card-form" data-inline-edit="${h(member.id)}" aria-label="${h(member.name)} 카드 바로 수정">
+  return `<form class="inline-card-form" data-inline-edit="${h(member.id)}" aria-label="${h(member.name)} 회원정보 수정">
     <label class="field">이름<input name="name" maxlength="30" required value="${h(values.name)}"></label>
     <label class="field">관리자 카드 색상<select name="adminColor">${CARD_COLORS.map(c=>`<option value="${c.value}" ${values.adminColor===c.value?'selected':''}>${c.label}</option>`).join('')}</select></label><small>색상은 관리자에게만 표시됩니다.</small>
     <label class="field">희망 위치<select name="placement">${groups(settings).map(g=>`<optgroup label="${h(g.name)}">${g.slots.map(s=>`<option value="${h(s.id)}" ${values.placement===s.id?'selected':''}>${h(g.name+' · '+s.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
