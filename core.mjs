@@ -1,5 +1,10 @@
 export const copy = value => JSON.parse(JSON.stringify(value));
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Capacity-bearing grade boards use the existing generic board/role server format.
+export function gradePoolKind(board){
+  if(!board||!Array.isArray(board.roles)||board.roles.length!==1||board.roles[0].id!==board.id+'_s')return null;
+  return /^gp_[a-zA-Z0-9_-]+$/.test(board.id)?'general':/^gh_[a-zA-Z0-9_-]+$/.test(board.id)?'head':null;
+}
 export function classSlots(grade){
   return grade.classSlots?copy(grade.classSlots):Array.from({length:grade.classes},(_,i)=>({id:`c${i+1}`,name:`${i+1}반`}));
 }
@@ -17,14 +22,14 @@ export function boardOrder(settings){
 export function groups(settings) {
   const boards=[
     ...settings.grades.map(g => ({ id: g.id, name: g.name, type: 'grade', subtitle: `${g.classes}개 반 · 담임 희망`, slots: classSlots(g).map(s=>({id:`${g.id}:${s.id}`,name:s.name,capacity:1})) })),
-    ...settings.offices.map(o => ({ id: o.id, name: o.name, type: 'office', subtitle: `${o.roles.reduce((s,r)=>s+r.capacity,0)}명 · 업무 희망`, slots: o.roles.map(r => ({id: `${o.id}:${r.id}`, name: r.name, capacity: r.capacity})) }))
+    ...settings.offices.map(o => {const poolKind=gradePoolKind(o);return { id: o.id, name: o.name, type: poolKind?'grade':'office', ...(poolKind?{poolKind}:{}), subtitle: `${o.roles.reduce((s,r)=>s+r.capacity,0)}명 · ${poolKind==='head'?'학년부장':poolKind?'학년 희망':'업무 희망'}`, slots: o.roles.map(r => ({id: `${o.id}:${r.id}`, name: r.name, capacity: r.capacity})) };})
   ];
   return [{id:'waiting',name:'아직 고민 중',type:'waiting',subtitle:'희망 자리를 천천히 골라주세요',slots:[{id:'',name:'미배치',capacity:null}]},...boardOrder(settings).map(id=>boards.find(g=>g.id===id))];
 }
 export function slotLabel(settings, id) {
   for (const group of groups(settings)) {
     const slot = group.slots.find(s => s.id === (id || ''));
-    if (slot) return group.type === 'waiting' ? '미배치' : `${group.name} · ${slot.name}`;
+    if (slot) return group.type === 'waiting' ? '미배치' : group.poolKind?group.name:`${group.name} · ${slot.name}`;
   }
   return '삭제된 자리';
 }
@@ -47,6 +52,10 @@ export function settingsWithGroup(settings,type,id,group) {
   if(!['grade','office'].includes(type))throw new Error('보드 유형이 올바르지 않습니다.');
   const next=copy(settings),key=type==='grade'?'grades':'offices';
   const index=next[key].findIndex(item=>item.id===id);
+  if(type==='office'&&index>=0&&group&&gradePoolKind(next[key][index])){
+    const kind=gradePoolKind(next[key][index]);if(gradePoolKind(group)!==kind)throw new Error('학년 보드는 정원 자리 1개를 유지해야 합니다.');
+    if(kind==='head'&&group.roles[0].capacity!==1)throw new Error('학년부장 정원은 1명입니다.');
+  }
   if(group===null){
     if(index<0)throw new Error('삭제할 보드를 찾을 수 없습니다.');
     next[key].splice(index,1);
@@ -72,7 +81,7 @@ export function settingsWithSlot(settings,groupId,slotId,value){
   const index=list.findIndex(s=>`${groupId}:${s.id}`===slotId);
   if(index<0)throw new Error('반·직급을 찾을 수 없습니다.');
   if(value===null){if(list.length<=1)throw new Error('마지막 반·직급은 보드 전체 삭제로 지워주세요.');list.splice(index,1);}
-  else{const name=String(value.name||'').trim();if(!name||name.length>30)throw new Error('이름은 1~30자로 입력하세요.');list[index].name=name;if(office){if(!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100)throw new Error('정원은 1~100명으로 설정하세요.');list[index].capacity=value.capacity;}}
+  else{const name=String(value.name||'').trim();if(!name||name.length>30)throw new Error('이름은 1~30자로 입력하세요.');list[index].name=name;if(office){if(!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100)throw new Error('정원은 1~100명으로 설정하세요.');if(gradePoolKind(office)==='head'&&value.capacity!==1)throw new Error('학년부장 정원은 1명입니다.');list[index].capacity=value.capacity;}}
   if(grade){grade.classSlots=list;grade.classes=list.length;}else office.roles=list;
   return next;
 }
