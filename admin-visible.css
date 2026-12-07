@@ -33,3 +33,5 @@
 .admin-page .board .card-name-input:focus{outline:2px solid #ffb800;outline-offset:1px}
 .admin-page .board .card-name-input[aria-invalid="true"]{border-color:#c32632}
 .admin-page .board .slot-actions [data-edit-slot],.admin-page .board .column-actions [data-edit-board]{width:auto;padding-inline:4px;font-size:10px}
+.admin-page .server-test-log{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;background:#172d25;color:#e7f4ed;border-radius:8px;font-size:12px;line-height:1.6}
+.admin-page .server-test-panel .button-group{display:flex;flex-wrap:wrap;gap:8px}.admin-page .server-test-panel [data-test-status]{font-weight:700;color:#154f31;min-height:24px}

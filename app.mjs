@@ -13,6 +13,7 @@ import {createAdminWheel} from './admin-wheel.mjs';
 import {createTouchCardDrag} from './touch-card-drag.mjs';
 import {createTeacherTransport as createBackgroundTransport} from './teacher-transport.mjs';
 import {sharingFormHtml} from './sharing-ui.mjs';
+import {createAdminServerTestPanel} from './admin-server-test.mjs';
 import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder} from './core.mjs';
 import {request as apiRequest,isDemo,resetDemo} from './api.mjs';
 import {rosterTemplate,readXlsx,XLSX_MIME} from './xlsx.mjs';
@@ -45,6 +46,7 @@ const entryStorage={getItem:key=>{try{return localStorage.getItem(key);}catch(_)
 const boardUpdates=createBoardUpdates({storage:entryStorage,onChange:hint=>{if(adminDraft&&hint.schoolId===(auth?.session.schoolId||'')&&hint.revision>adminDraft.latest.revision){adminCadence.activity();scheduleAdminPoll(200);}}});
 const BOARD_MIME='application/x-jarimoeum-board';
 const dialog=$('#dialog'),content=$('#dialog-content');
+const serverTestPanel=createAdminServerTestPanel({request,isDemo,getContext:()=>admin()&&state?{schoolId:auth.session.schoolId||'',token:auth.token,schemaVersion:state.schemaVersion,saving:busy||refreshing||!!adminDropSave?.pending||!!adminDropSave?.running}:null,onFinished:()=>scheduleAdminPoll(200)});
 try{auth=JSON.parse(sessionStorage.getItem(sessionKey));if(auth?.session?.role!=='admin')auth=null;}catch(_){}
 const admin=()=>auth?.session.role==='admin';
 const visible=()=>state;
@@ -105,7 +107,7 @@ function receiveAdminIncoming(){
   state=adminDraft.state;adminIncoming=null;adminLiveMessage=adminDraft.remoteConflicts?'자동 갱신 · 같은 항목의 변경 충돌은 반영 시 확인합니다':'자동 갱신 중';render();return true;
 }
 async function pollAdmin(){
-  if(!auth||!adminDraft||adminPollRunning||adminDropSave?.pending||adminDropSave?.running||busy||refreshing||document.visibilityState==='hidden'||globalThis.navigator?.onLine===false)return;
+  if(!auth||!adminDraft||serverTestPanel.running||adminPollRunning||adminDropSave?.pending||adminDropSave?.running||busy||refreshing||document.visibilityState==='hidden'||globalThis.navigator?.onLine===false)return;
   receiveAdminIncoming();const model=adminDraft,token=auth.token,known=adminIncoming||model.latest,started=Date.now();adminPollRunning=true;
   try{
     const result=await request('getState',{token,compact:true,knownRevision:known.revision,knownViewRevision:known.viewRevision||0});
@@ -498,9 +500,10 @@ function deleteBoard(id){
 
 function showAdmin(tab='members'){
   if(!admin())return;
-  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='sharing'?'active':''}" data-admin-tab="sharing">교사 공개 설정</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
+  if(tab!=='server-test')serverTestPanel.stop();
+  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='sharing'?'active':''}" data-admin-tab="sharing">교사 공개 설정</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button><button class="tab ${tab==='server-test'?'active':''}" data-admin-tab="server-test">서버 시험</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
   content.querySelectorAll('[data-admin-tab]').forEach(el=>el.addEventListener('click',()=>showAdmin(el.dataset.adminTab)));
-  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else renderSnapshots();
+  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else if(tab==='server-test')serverTestPanel.render($('#admin-panel'));else renderSnapshots();
 }
 function renderMembers(){
   const pending=state.members.filter(m=>m.identityStatus==='pending');
@@ -696,8 +699,8 @@ document.querySelectorAll('[data-filter]').forEach(el=>el.addEventListener('clic
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')scheduleAdminPoll(200);});
 window.addEventListener('online',()=>scheduleAdminPoll(200));
 window.addEventListener('focus',()=>scheduleAdminPoll(200));
-dialog.addEventListener('close',()=>scheduleAdminPoll(200));
-window.addEventListener('beforeunload',event=>{if(adminDraft?.dirty||inlineDirty()||busy||adminDropSave?.pending||adminDropSave?.running){event.preventDefault();event.returnValue='';}});
+dialog.addEventListener('close',()=>{serverTestPanel.stop();scheduleAdminPoll(200);});
+window.addEventListener('beforeunload',event=>{if(serverTestPanel.running||adminDraft?.dirty||inlineDirty()||busy||adminDropSave?.pending||adminDropSave?.running){event.preventDefault();event.returnValue='';}});
 
 async function init(){
   if(isDemo&&!auth){try{saveAuth(await request('login',{role:'admin',password:'demo-admin-2027'}));}catch(error){toast(error.message,true);}}

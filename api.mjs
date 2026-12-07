@@ -38,7 +38,7 @@ function demoRequest(action,req){
     const state=loadDemo();storeDemo(state);const session={role:'admin',memberId:null,schoolId:school.id},token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};
   }
   if(routeSession){if(req.schoolId!==undefined&&req.schoolId!==(routeSession.schoolId||''))throw new ApiError('FORBIDDEN','다른 학교에 접근할 수 없습니다.');if(routeSession.schoolId){demoSchool=schools.find(s=>s.id===routeSession.schoolId);if(!demoSchool)throw new ApiError('UNAUTHORIZED','학교 입장 정보를 확인하세요.');}}
-  else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!['schoolInfo','teacherEntry','teacherResume'].includes(action))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
+  else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!(['schoolInfo','teacherEntry','teacherResume'].includes(action)||action==='login'&&req.role==='teacher'))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
   if(!routeSession&&!req.schoolId&&schools.some(s=>s.legacyLinked)&&['teacherEntry','teacherResume','login'].includes(action))throw new ApiError('SCHOOL_REQUIRED','관리자는 코드로, 교사는 학교 링크로 입장하세요.');
   if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:14,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
   const state=loadDemo();
@@ -57,7 +57,7 @@ function demoRequest(action,req){
     const admin=req.role==='admin';
     const member=state.members.find(m=>m.name===req.name?.trim()&&m.pin===req.password);
     if(admin?req.password!=='demo-admin-2027':!member)throw new ApiError('AUTH','이름 또는 비밀번호를 확인하세요.');
-    const session={role:admin?'admin':'teacher',memberId:member?.id||null};
+    const session={role:admin?'admin':'teacher',memberId:member?.id||null,...(demoSchool?{schoolId:demoSchool.id}:{})};
     const token=crypto.randomUUID();sessions.set(token,session);
     sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));
     return {token,session,state:view(state,session)};
