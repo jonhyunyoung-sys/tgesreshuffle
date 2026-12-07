@@ -35,3 +35,6 @@
 .admin-page .board .slot-actions [data-edit-slot],.admin-page .board .column-actions [data-edit-board]{width:auto;padding-inline:4px;font-size:10px}
 .admin-page .server-test-log{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;background:#172d25;color:#e7f4ed;border-radius:8px;font-size:12px;line-height:1.6}
 .admin-page .server-test-panel .button-group{display:flex;flex-wrap:wrap;gap:8px}.admin-page .server-test-panel [data-test-status]{font-weight:700;color:#154f31;min-height:24px}
+.admin-page .board .slot-name-button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:text;padding:2px 0;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.admin-page .board .slot-name-button:focus-visible{outline:2px solid #17663e;outline-offset:2px;border-radius:3px}
+.admin-page .board .slot-header>.slot-name-input{width:0;flex:1;min-width:30px;font-size:inherit}

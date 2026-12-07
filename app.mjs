@@ -191,12 +191,17 @@ function render(){
       const allMembers=membersBySlot.get(slot.id)||[],members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       const slotActions=editable?`<span class="slot-actions"><button class="board-icon" data-add-teacher="${h(slot.id)}" title="이 자리에 선생님 추가" aria-label="${h(slot.name)} 선생님 카드 추가">+</button><button class="board-icon" data-edit-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 수정" title="반·직급 설정">설정</button><button class="board-icon remove-board" data-delete-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 삭제" title="카드 삭제">×</button></span>`:admin()?`<span class="slot-actions"><button class="board-icon" data-add-teacher="" aria-label="고민 중에 선생님 카드 추가" title="선생님 카드 추가">+</button></span>`:'';
-      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header"><b>${h(slot.name)}</b><span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
+      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header">${slotNameHtml(group,slot,editable)}<span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
     }).join('')}</article>`;
   }).join('');if(boardRenderer.render(boardHTML))screenFit.schedule();updateDropStatus();
 }
+function slotNameHtml(group,slot,editable){
+  if(!editable)return `<b>${h(slot.name)}</b>`;
+  if(inlineEditor?.kind==='slot'&&inlineEditor.id===slot.id)return `<input class="card-name-input slot-name-input" data-inline-name="${h(slot.id)}" data-editing-slot="${h(slot.id)}" name="name" maxlength="30" required aria-label="${h(group.name+' '+(group.type==='grade'?'반':'직급')+' 이름 수정')}" value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`;
+  return `<button type="button" class="slot-name-button" data-edit-slot-name="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name+' 이름 수정')}">${h(slot.name)}</button>`;
+}
 function cardHtml(member,baseMembers){
-  const editing=inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
+  const editing=inlineEditor?.kind!=='slot'&&inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:'';
   const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name">${h(member.displayName||member.name)}</span></span></span></button>`;
   return `<article class="teacher-card ${editing?'is-name-editing':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${name}${actions}</article>`;
@@ -280,6 +285,7 @@ $('#board').addEventListener('click',event=>{
   if(event.target.closest('[data-add-teacher-board]')){const group=groups(state.settings).find(g=>g.id===event.target.closest('[data-add-teacher-board]').dataset.addTeacherBoard);return addTeacherCard(group?.slots[0]?.id||'');}
   if(event.target.closest('[data-delete-teacher]'))return deleteTeacher(event.target.closest('[data-delete-teacher]').dataset.deleteTeacher);
   if(event.target.closest('[data-edit-own-card]'))return showAccount();
+  const slotName=event.target.closest('[data-edit-slot-name]');if(slotName)return editSlotName(slotName.dataset.parentBoard,slotName.dataset.editSlotName);
   const slotEdit=event.target.closest('[data-edit-slot]');if(slotEdit)return editSlot(slotEdit.dataset.parentBoard,slotEdit.dataset.editSlot);
   const slotDelete=event.target.closest('[data-delete-slot]');if(slotDelete)return deleteSlot(slotDelete.dataset.parentBoard,slotDelete.dataset.deleteSlot);
   if(event.target.closest('[data-order-board]'))return showBoardOrder(event.target.closest('[data-order-board]').dataset.orderBoard);
@@ -575,20 +581,34 @@ function showBoardExport(){
     }catch(error){toast(error.message,true);}finally{working=false;if(button.isConnected){button.disabled=false;if(button.dataset.exportFormat==='png')button.textContent='이미지 저장 (PNG)';}}
   }));
 }
-function inlineDirty(){if(!inlineEditor)return false;const m=state?.members.find(m=>m.id===inlineEditor.id);return !!m&&m.name!==inlineEditor.values.name;}
+function inlineDirty(){if(!inlineEditor)return false;const item=inlineEditor.kind==='slot'?slotContext(inlineEditor.groupId,inlineEditor.id)?.slot:state?.members.find(m=>m.id===inlineEditor.id);return !!item&&item.name!==inlineEditor.values.name;}
 function commitInline(){
   if(!inlineEditor)return true;
-  const m=adminDraft.state.members.find(m=>m.id===inlineEditor.id);
-  try{if(inlineDirty())adminDraft.stage('editMember',{memberId:m.id,name:inlineEditor.values.name.trim()});inlineEditor=null;state=adminDraft.state;return true;}
+  try{
+    if(inlineDirty()){
+      if(inlineEditor.kind==='slot'){
+        const context=slotContext(inlineEditor.groupId,inlineEditor.id);if(!context)throw new Error('반·직급을 찾을 수 없습니다.');
+        adminDraft.stage('saveSettings',{settings:settingsWithSlot(adminDraft.state.settings,inlineEditor.groupId,inlineEditor.id,{name:inlineEditor.values.name,capacity:context.slot.capacity})});
+      }else adminDraft.stage('editMember',{memberId:inlineEditor.id,name:inlineEditor.values.name.trim()});
+    }
+    inlineEditor=null;state=adminDraft.state;return true;
+  }
   catch(error){inlineEditor.error=error.message;const input=$('[data-inline-name]');input?.setAttribute('aria-invalid','true');toast(error.message,true);return false;}
 }
 function editMember(id){
-  if(inlineEditor?.id===id)return;
+  if(inlineEditor?.kind!=='slot'&&inlineEditor?.id===id)return;
   if(!admin()||busy||!commitInline())return;
   const member=state.members.find(m=>m.id===id);if(!member)return;
   dialog.close();filter='all';search='';$('#search').value='';document.querySelectorAll('[data-filter]').forEach(el=>el.classList.toggle('active',el.dataset.filter==='all'));
   inlineEditor={id,values:cardValues(member),error:''};render();
   requestAnimationFrame(()=>{const input=$('[data-inline-name]');if(viewSettings.layout!=='screen')input?.scrollIntoView({block:'nearest',behavior:'smooth'});input?.focus({preventScroll:true});});
+}
+function editSlotName(groupId,id){
+  if(inlineEditor?.kind==='slot'&&inlineEditor.id===id)return;
+  if(!admin()||busy||!requireCards()||!commitInline())return;
+  const context=slotContext(groupId,id);if(!context||context.group.type==='waiting')return;
+  inlineEditor={kind:'slot',groupId,id,values:{name:context.slot.name},error:''};render();
+  requestAnimationFrame(()=>{$('[data-inline-name]')?.focus({preventScroll:true});});
 }
 $('#board').addEventListener('input',event=>{
   const input=event.target.closest('[data-inline-name]');if(!input||!inlineEditor)return;
