@@ -187,7 +187,7 @@ function render(){
   const boardHTML=allGroups.map(group=>{
     const groupCount=group.slots.reduce((count,slot)=>count+(membersBySlot.get(slot.id)?.length||0),0);
     const editable=admin()&&group.type!=='waiting';
-    const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="${h(group.name)} 선생님 카드 추가">👤+</button>${group.poolKind?'':`<button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'?'반 추가':'직급 추가'}">+</button>`}<button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정">설정</button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:admin()?`<div class="column-actions"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="고민 중 보드에 선생님 카드 추가">👤+</button></div>`:'';
+    const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="${h(group.name)} 선생님 카드 추가">👤+</button>${group.poolKind==='head'?'':`<button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'&&!group.poolKind?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'&&!group.poolKind?'반 추가':'직급 추가'}">+</button>`}<button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정">설정</button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:admin()?`<div class="column-actions"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="고민 중 보드에 선생님 카드 추가">👤+</button></div>`:'';
     const grip=editable?`<button class="board-grip" data-order-board="${h(group.id)}" aria-label="${h(group.name)} 보드 순서 변경" title="끌어서 보드 순서 변경 · 클릭하여 위치 선택">⠿</button>`:'';
     return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
       const allMembers=membersBySlot.get(slot.id)||[],members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
@@ -381,7 +381,8 @@ function slotContext(groupId,slotId){
 function editSlot(groupId,slotId){
   if(!admin()||busy||!requireCards())return;
   const context=slotContext(groupId,slotId);if(!context)return;
-  if(context.group.poolKind)return showPoolBoardEditor(findBoard(groupId).group);
+  if(context.group.poolKind==='head')return showPoolBoardEditor(findBoard(groupId).group);
+  if(context.group.poolKind)return showBoardEditor(groupId);
   const {group,slot}=context,original=copy(state.settings),revision=state.revision;
   let capacity=slot.capacity;
   openDialog(group.type==='grade'?'반 카드 수정':'직급 카드 수정',`<p class="form-help">${h(group.name)} · 이름을 바꿔도 기존 선생님의 배치는 유지됩니다.</p><form id="slot-edit-form"><label class="field">${group.type==='grade'?'반 이름':'직급 이름'}<input name="name" value="${h(slot.name)}" maxlength="30" required></label>${group.type==='office'?'<div class="quantity-field"><span>정원</span><div class="quantity-stepper"><button type="button" class="quantity-button" id="slot-capacity-minus" aria-label="정원 줄이기">−</button><output id="slot-capacity" aria-live="polite"></output><button type="button" class="quantity-button" id="slot-capacity-plus" aria-label="정원 늘리기">+</button></div></div>':''}${errorHtml()}<div class="dialog-actions"><button type="button" class="button" id="cancel-slot-edit">취소</button><button class="button primary">변경 저장</button></div></form>`);
@@ -469,7 +470,7 @@ async function saveBoardSettings(settings,revision){
 function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'grade',addRole=false}={}){
   if(!admin()||busy||!state)return;
   const found=id?findBoard(id):null;if(id&&!found)return toast('보드를 찾을 수 없습니다. 새로고침해 주세요.',true);
-  if(found?.type==='office'&&gradePoolKind(found.group))return showPoolBoardEditor(found.group);
+  if(found?.type==='office'&&gradePoolKind(found.group)==='head')return showPoolBoardEditor(found.group);
   if(!id&&initialType==='grade'&&hasGradePools(state.settings))return showNewPoolGradeEditor();
   const original=copy(state.settings),revision=state.revision;
   let type=found?.type||initialType;
@@ -486,7 +487,7 @@ function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'g
   }
   function drawType(){
     content.querySelectorAll('[data-quick-type]').forEach(el=>el.classList.toggle('active',el.dataset.quickType===type));
-    $('#quick-name-label').textContent=type==='grade'?'학년 이름':'교무실 이름';
+    $('#quick-name-label').textContent=type==='grade'||gradePoolKind(drafts[type])?'학년 이름':'교무실 이름';
     $('#quick-board-name').maxLength=type==='grade'?20:30;
     $('#quick-board-name').placeholder=type==='grade'?'예: 1학년':'예: 본교무실';
     $('#quick-board-name').value=drafts[type].name;drawDetails();
@@ -520,14 +521,14 @@ function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'g
     event.preventDefault();const draft=copy(drafts[type]);draft.name=draft.name.trim();if(type==='office')draft.roles.forEach(r=>r.name=r.name.trim());
     if(!draft.name||type==='office'&&draft.roles.some(r=>!r.name))return formError(new Error('보드 이름과 직급 이름을 입력하세요.'));
     let next;try{next=settingsWithGroup(original,type,id,draft);}catch(error){return formError(error);}
-    if(await saveBoardSettings(next,revision)){dialog.close();focusBoard(draft.id,type);toast(id?'보드 내용을 수정했습니다.':'새 보드를 추가했습니다.');}
+    if(await saveBoardSettings(next,revision)){dialog.close();focusBoard(draft.id,gradePoolKind(draft)?'grade':type);toast(id?'보드 내용을 수정했습니다.':'새 보드를 추가했습니다.');}
   });
   if(addRole)requestAnimationFrame(()=>content.querySelector('.quick-role:last-child input')?.focus());
 }
 async function addBoardSlot(id){
   if(!admin()||busy)return;
   const found=findBoard(id);if(!found)return;
-  if(found.type==='office'&&gradePoolKind(found.group))return showPoolBoardEditor(found.group);
+  if(found.type==='office'&&gradePoolKind(found.group)==='head')return showPoolBoardEditor(found.group);
   if(found.type==='office')return showBoardEditor(id,{addRole:true});
   if(found.group.classes>=30)return toast('학년당 최대 30개 반입니다.',true);
   const draft=resizeGrade(found.group,found.group.classes+1);
@@ -691,13 +692,13 @@ function renderSharing(){
 
 function renderSettings(){
   const draft=copy(state.settings),revision=state.revision;
-  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 선생님이 있는 반·직급은 카드를 미배치로 옮긴 뒤 삭제하세요.</p><p class="admin-explainer">교사 보드의 공개 범위와 공유할 선생님은 <button type="button" class="text-button" id="open-sharing-settings">교사 공개 설정</button>에서 관리합니다.</p><div class="section-title"><h3>${hasGradePools(draft)?'학년별 정원':'학년별 반 수'}</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">${hasGradePools(draft)?'학년과 부장 정원은 아래 각 보드에서 수정합니다.':'학년명 / 반 수'}</p>${draft.grades.length?'<button type="button" id="convert-grade-pools" class="button">학년별 정원 + 부장 1명으로 전환</button>':''}<div id="grade-rows"></div><div class="section-title"><h3>${hasGradePools(draft)?'학년·학년부장·교무실 정원':'교무실'} <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">${hasGradePools(draft)?'학년은 반을 구분하지 않고 정원으로 배치합니다. 학년부장은 1명으로 고정합니다.':'교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.'}</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 임시 적용</button></div></form>`;
+  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 선생님이 있는 반·직급은 카드를 미배치로 옮긴 뒤 삭제하세요.</p><p class="admin-explainer">교사 보드의 공개 범위와 공유할 선생님은 <button type="button" class="text-button" id="open-sharing-settings">교사 공개 설정</button>에서 관리합니다.</p><div class="section-title"><h3>${hasGradePools(draft)?'학년별 정원':'학년별 반 수'}</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">${hasGradePools(draft)?'학년과 부장 정원은 아래 각 보드에서 수정합니다.':'학년명 / 반 수'}</p>${draft.grades.length?'<button type="button" id="convert-grade-pools" class="button">학년별 정원 + 부장 1명으로 전환</button>':''}<div id="grade-rows"></div><div class="section-title"><h3>${hasGradePools(draft)?'학년·학년부장·교무실 정원':'교무실'} <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">${hasGradePools(draft)?'학년에도 직급별 이름과 정원을 추가할 수 있습니다. 학년부장은 별도 1명으로 고정합니다.':'교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.'}</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 임시 적용</button></div></form>`;
   content.querySelector('#convert-grade-pools')?.addEventListener('click',showGradePoolConversion);
   $('#open-sharing-settings').addEventListener('click',event=>{event.stopPropagation();showAdmin('sharing');});
   function drawRows(){
     $('#grade-rows').innerHTML=draft.grades.map((g,i)=>`<div class="grade-row"><input aria-label="${i+1}번째 학년명" data-grade-name="${i}" value="${h(g.name)}" maxlength="20" required><input aria-label="${h(g.name)} 반 수" data-grade-count="${i}" type="number" min="1" max="30" value="${g.classes}" required><button type="button" class="icon-button" data-remove-grade="${i}" aria-label="${h(g.name)} 삭제">×</button></div>`).join('');
     $('#office-total').textContent=`${draft.offices.length}개`;
-    $('#office-rows').innerHTML=draft.offices.map((o,i)=>`<div class="office-editor"><div class="office-title"><input aria-label="${i+1}번째 교무실명" data-office-name="${i}" value="${h(o.name)}" maxlength="30" required><button type="button" class="button" data-remove-office="${i}">${gradePoolKind(o)?'보드 삭제':'교무실 삭제'}</button></div><p class="row-labels">${gradePoolKind(o)?'자리 이름 / 정원 (명)':'직급명 / 정원 (명)'}</p>${o.roles.map((r,j)=>`<div class="role-row"><input aria-label="직급명" data-role-name="${i},${j}" value="${h(r.name)}" maxlength="30" required><input aria-label="${h(r.name)} 정원" data-role-count="${i},${j}" type="number" min="1" max="${gradePoolKind(o)==='head'?1:100}" value="${r.capacity}" ${gradePoolKind(o)==='head'?'readonly':''} required><button type="button" class="icon-button" data-remove-role="${i},${j}" aria-label="${h(r.name)} 직급 삭제">×</button></div>`).join('')}${gradePoolKind(o)?'':`<button type="button" class="text-button" data-add-role="${i}" style="margin-top:12px">직급 추가</button>`}</div>`).join('');
+    $('#office-rows').innerHTML=draft.offices.map((o,i)=>`<div class="office-editor"><div class="office-title"><input aria-label="${i+1}번째 교무실명" data-office-name="${i}" value="${h(o.name)}" maxlength="30" required><button type="button" class="button" data-remove-office="${i}">${gradePoolKind(o)?'보드 삭제':'교무실 삭제'}</button></div><p class="row-labels">직급명 / 정원 (명)</p>${o.roles.map((r,j)=>`<div class="role-row"><input aria-label="직급명" data-role-name="${i},${j}" value="${h(r.name)}" maxlength="30" required><input aria-label="${h(r.name)} 정원" data-role-count="${i},${j}" type="number" min="1" max="${gradePoolKind(o)==='head'?1:100}" value="${r.capacity}" ${gradePoolKind(o)==='head'?'readonly':''} required><button type="button" class="icon-button" data-remove-role="${i},${j}" aria-label="${h(r.name)} 직급 삭제">×</button></div>`).join('')}${gradePoolKind(o)==='head'?'':`<button type="button" class="text-button" data-add-role="${i}" style="margin-top:12px">직급 추가</button>`}</div>`).join('');
   }
   function syncRows(){
     content.querySelectorAll('[data-grade-name]').forEach(el=>draft.grades[+el.dataset.gradeName].name=el.value);
@@ -712,7 +713,7 @@ function renderSettings(){
     else if(button.id==='add-office'){if(draft.offices.length>=20)return toast('교무실은 최대 20개입니다.',true);draft.offices.push({id:uid('o'),name:'새 교무실',roles:[{id:uid('r'),name:'교과전담',capacity:1}]});}
     else if(button.dataset.removeGrade!==undefined)draft.grades.splice(+button.dataset.removeGrade,1);
     else if(button.dataset.removeOffice!==undefined)draft.offices.splice(+button.dataset.removeOffice,1);
-    else if(button.dataset.addRole!==undefined){const office=draft.offices[+button.dataset.addRole];if(office.roles.length>=30)return toast('직급은 교무실당 최대 30개입니다.',true);office.roles.push({id:uid('r'),name:'새 직급',capacity:1});}
+    else if(button.dataset.addRole!==undefined){const office=draft.offices[+button.dataset.addRole];if(gradePoolKind(office)==='head')return toast('학년부장은 1명으로 유지합니다.',true);if(office.roles.length>=30)return toast('직급은 교무실당 최대 30개입니다.',true);office.roles.push({id:uid('r'),name:'새 직급',capacity:1});}
     else if(button.dataset.removeRole!==undefined){const [i,j]=button.dataset.removeRole.split(',').map(Number);if(draft.offices[i].roles.length===1)return toast('교무실에 직급이 하나 이상 있어야 합니다.',true);draft.offices[i].roles.splice(j,1);}
     drawRows();
   });

@@ -2,7 +2,7 @@ export const copy = value => JSON.parse(JSON.stringify(value));
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Capacity-bearing grade boards use the existing generic board/role server format.
 export function gradePoolKind(board){
-  if(!board||!Array.isArray(board.roles)||board.roles.length!==1||board.roles[0].id!==board.id+'_s')return null;
+  if(!board||!Array.isArray(board.roles)||!board.roles.length)return null;
   return /^gp_[a-zA-Z0-9_-]+$/.test(board.id)?'general':/^gh_[a-zA-Z0-9_-]+$/.test(board.id)?'head':null;
 }
 export function classSlots(grade){
@@ -29,7 +29,7 @@ export function groups(settings) {
 export function slotLabel(settings, id) {
   for (const group of groups(settings)) {
     const slot = group.slots.find(s => s.id === (id || ''));
-    if (slot) return group.type === 'waiting' ? '미배치' : group.poolKind?group.name:`${group.name} · ${slot.name}`;
+    if (slot) return group.type === 'waiting' ? '미배치' : group.poolKind&&group.slots.length===1?group.name:`${group.name} · ${slot.name}`;
   }
   return '삭제된 자리';
 }
@@ -53,7 +53,7 @@ export function settingsWithGroup(settings,type,id,group) {
   const next=copy(settings),key=type==='grade'?'grades':'offices';
   const index=next[key].findIndex(item=>item.id===id);
   if(type==='office'&&index>=0&&group&&gradePoolKind(next[key][index])){
-    const kind=gradePoolKind(next[key][index]);if(gradePoolKind(group)!==kind)throw new Error('학년 보드는 정원 자리 1개를 유지해야 합니다.');
+    const kind=gradePoolKind(next[key][index]);if(gradePoolKind(group)!==kind||kind==='head'&&group.roles.length!==1)throw new Error('학년부장 보드는 정원 자리 1개를 유지해야 합니다.');
     if(kind==='head'&&group.roles[0].capacity!==1)throw new Error('학년부장 정원은 1명입니다.');
   }
   if(group===null){

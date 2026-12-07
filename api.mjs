@@ -1,3 +1,4 @@
+import {demoHash,setDemoPin,protectDemoState} from './demo-credentials.mjs';
 import {ApiError,requestApi} from './live-api.mjs';
 import {normalizeSchoolCode} from './school-links.mjs';
 import {copy,groups} from './core.mjs';
@@ -7,12 +8,13 @@ let demoSchool=null;
 const demoStoreKey=()=>demoSchool&&!demoSchool.legacyLinked?DEMO_KEY+'-'+demoSchool.id:DEMO_KEY;
 export const isDemo = !window.APP_CONFIG?.apiUrl;
 export {ApiError} from './live-api.mjs';
-export async function request(action,payload={}){if(isDemo){await new Promise(resolve=>setTimeout(resolve,120));return demoRequest(action,payload);}return requestApi(window.APP_CONFIG.apiUrl,action,payload);}
+let demoQueue=Promise.resolve();
+export async function request(action,payload={}){if(isDemo){await new Promise(resolve=>setTimeout(resolve,120));const result=demoQueue.then(()=>demoRequest(action,payload));demoQueue=result.catch(()=>{});return result;}return requestApi(window.APP_CONFIG.apiUrl,action,payload);}
 export function demoSeed() {
   const settings={title:'새 학기, 우리의 자리',year:2027,accepting:true,grades:[1,2,3,4,5,6].map(n=>({id:`g${n}`,name:`${n}학년`,classes:3})),offices:[{id:'o1',name:'본교무실',roles:[{id:'r1',name:'교무부장',capacity:1},{id:'r2',name:'연구부장',capacity:1},{id:'r3',name:'교과전담',capacity:3}]},{id:'o2',name:'별관 교무실',roles:[{id:'r4',name:'체육전담',capacity:2},{id:'r5',name:'생활교육',capacity:1}]}]};
   const names=['김하늘','이서연','박지훈','최유진','정민서','강도윤','윤서준','장수빈','임지우','한수연','오지호','서가은','신예린','권민재','황서윤','안도현','송지안','류하윤','전시우','홍수아','문지민','백선우','조은서','배현우'];
   const placements=['g1:c1','g1:c2','g2:c1','g2:c2','g3:c1','g3:c3','g4:c1','g4:c2','g5:c1','g5:c2','g6:c1','g6:c2','o1:r1','o1:r2','o1:r3','o1:r3','o2:r4','o2:r5',null,null,null,null,'g2:c1',null];
-  return {revision:1,settings,members:names.map((name,i)=>({id:`m${i+1}`,name,pin:'1234',placement:placements[i],note:['아이들의 첫 시작을 함께하고 싶어요.','함께 의논하며 만들어 가요.','',''][i%4],updatedAt:new Date().toISOString()})),snapshots:[],updatedAt:new Date().toISOString()};
+  return {revision:1,settings,members:names.map((name,i)=>({id:`m${i+1}`,name,demoDefaultPin:true,placement:placements[i],note:['아이들의 첫 시작을 함께하고 싶어요.','함께 의논하며 만들어 가요.','',''][i%4],updatedAt:new Date().toISOString()})),snapshots:[],updatedAt:new Date().toISOString()};
 }
 function loadDemo(){try{const saved=JSON.parse(localStorage.getItem(demoStoreKey()));if(saved?.settings&&saved?.members)return saved;}catch(_){}if(demoSchool&&!demoSchool.legacyLinked){const state=demoSeed();state.members=[];state.settings.title=demoSchool.name+' 교사 희망 배치';return state;}return demoSeed();}
 function storeDemo(state){
@@ -24,38 +26,40 @@ function storeDemo(state){
 export function resetDemo(){localStorage.removeItem(demoStoreKey());const scope=demoSchool?.id||'legacy';localStorage.removeItem('jarimoeum-entry-v1-demo-'+scope);if(!demoSchool)localStorage.removeItem('jarimoeum-entry-v1-demo');location.reload();}
 
 let sessions = new Map();
-function demoRequest(action,req){
+async function demoRequest(action,req){
   demoSchool=null;let routeSession=sessions.get(req.token);if(!routeSession){try{routeSession=JSON.parse(sessionStorage.getItem('jarimoeum-demo-auth-'+req.token))?.session;}catch(_){}}
   let schools;try{schools=JSON.parse(localStorage.getItem('jarimoeum-demo-schools'))||[];}catch(_){schools=[];}
   if(['openSchool','claimLegacySchool'].includes(action)){
-    const code=normalizeSchoolCode(req.code);let school=schools.find(s=>s.code===code);
+    const code=normalizeSchoolCode(req.code);let school=null;
+    for(const item of schools){if(item.code){item.codeSalt=crypto.randomUUID();item.codeHash=await demoHash(item.code,item.codeSalt);delete item.code;}if(await demoHash(code,item.codeSalt)===item.codeHash)school=item;}
+    localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools));
     if(action==='claimLegacySchool'){
       if(req.legacyPassword!=='demo-admin-2027')throw new ApiError('AUTH','기존 관리자 비밀번호를 확인하세요.');
       const linked=schools.find(s=>s.legacyLinked);if(linked&&linked.id!==school?.id)throw new ApiError('EXISTS','기존 보드는 이미 코드에 연결되었습니다.');if(school&&!school.legacyLinked)throw new ApiError('EXISTS','다른 보드의 코드입니다.');
     }
-    if(!school){if(req.create!==true&&action!=='claimLegacySchool')throw new ApiError('SCHOOL_NOT_FOUND','등록된 입장 코드가 없습니다. 새 학교라면 새 보드 만들기를 선택하세요.');const name=String(req.schoolName||'').trim();if(!name||name.length>40)throw new ApiError('VALIDATION','학교 이름을 1~40자로 입력하세요.');school={id:crypto.randomUUID(),code,name,teacherKey:(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,''),legacyLinked:action==='claimLegacySchool'};schools.push(school);localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools));}
+    if(!school){if(req.create!==true&&action!=='claimLegacySchool')throw new ApiError('SCHOOL_NOT_FOUND','등록된 입장 코드가 없습니다. 새 학교라면 새 보드 만들기를 선택하세요.');const name=String(req.schoolName||'').trim();if(!name||name.length>40)throw new ApiError('VALIDATION','학교 이름을 1~40자로 입력하세요.');school={id:crypto.randomUUID(),codeSalt:crypto.randomUUID(),name,teacherKey:(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,''),legacyLinked:action==='claimLegacySchool'};school.codeHash=await demoHash(code,school.codeSalt);schools.push(school);localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools));}
     else if(req.create===true)throw new ApiError('EXISTS','이미 등록된 코드입니다.');demoSchool=school;
-    const state=loadDemo();storeDemo(state);const session={role:'admin',memberId:null,schoolId:school.id},token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};
+    const state=await protectDemoState(loadDemo());storeDemo(state);const session={role:'admin',memberId:null,schoolId:school.id},token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};
   }
   if(routeSession){if(req.schoolId!==undefined&&req.schoolId!==(routeSession.schoolId||''))throw new ApiError('FORBIDDEN','다른 학교에 접근할 수 없습니다.');if(routeSession.schoolId){demoSchool=schools.find(s=>s.id===routeSession.schoolId);if(!demoSchool)throw new ApiError('UNAUTHORIZED','학교 입장 정보를 확인하세요.');}}
   else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!(['schoolInfo','teacherEntry','teacherResume'].includes(action)||action==='login'&&req.role==='teacher'))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
   if(!routeSession&&!req.schoolId&&schools.some(s=>s.legacyLinked)&&['teacherEntry','teacherResume','login'].includes(action))throw new ApiError('SCHOOL_REQUIRED','관리자는 코드로, 교사는 학교 링크로 입장하세요.');
   if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:14,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
-  const state=loadDemo();
+  const state=await protectDemoState(loadDemo());if(state._demoCredentialsChanged)storeDemo(state);
   function issue(session){session.schoolId=demoSchool?.id||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
   if(action==='teacherEntry'||action==='teacherResume'){
     const name=String(req.name||'').trim().normalize('NFC');if(!name||name.length>30||!/^[-_a-zA-Z0-9]{32,128}$/.test(req.deviceKey||''))throw new ApiError('ENTRY_INVALID','이름과 입장 정보를 확인하세요.');
-    const own=state.members.find(m=>m.demoEntryKey===req.deviceKey);if(own)return issue({role:'teacher',memberId:own.id});
+    const entryHash=await demoHash(req.deviceKey,'demo-entry-v2');const own=state.members.find(m=>m.entryKeyHash===entryHash);if(own)return issue({role:'teacher',memberId:own.id});
     if(action==='teacherResume'||req.resumeOnly===true)throw new ApiError('ENTRY_NOT_FOUND','이전 카드를 찾을 수 없습니다. 이름을 확인하고 다시 입장해 주세요.');
-    const matches=state.members.filter(m=>m.name===name);let member=matches.length===1&&!matches[0].demoEntryKey?matches[0]:null;
+    const matches=state.members.filter(m=>m.name===name);let member=matches.length===1&&!matches[0].entryKeyHash?matches[0]:null;
     if(!member&&matches.length&&!String(req.identityNote||'').trim())return {requiresIdentityNote:true,name,message:'같은 이름의 선생님이 이미 있습니다. 현재 맡고 계신 학년·반 또는 직급을 메모해 주세요. 관리자가 확인할 수 있습니다.'};
     if(!member){if(!state.settings.accepting)throw new ApiError('CLOSED','희망 입력이 마감되어 새로 입장할 수 없습니다.');if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');const identityNote=matches.length?String(req.identityNote||'').trim():'';if(identityNote.length>100)throw new ApiError('ENTRY_INVALID','확인 메모는 100자 이내로 입력하세요.');member={id:crypto.randomUUID(),name,placement:null,note:'',identityNote,identityStatus:identityNote?'pending':'none',updatedAt:new Date().toISOString()};state.members.push(member);}
-    member.demoEntryKey=req.deviceKey;state.revision++;state.updatedAt=new Date().toISOString();storeDemo(state);return issue({role:'teacher',memberId:member.id});
+    member.entryKeyHash=entryHash;state.revision++;state.updatedAt=new Date().toISOString();storeDemo(state);return issue({role:'teacher',memberId:member.id});
   }
   if(action==='login'){
     if(demoSchool&&req.role==='admin')throw new ApiError('FORBIDDEN','학교 관리자는 입장 코드로 인증하세요.');
     const admin=req.role==='admin';
-    const member=state.members.find(m=>m.name===req.name?.trim()&&m.pin===req.password);
+    let member=null;for(const candidate of state.members)if(candidate.name===req.name?.trim()&&candidate.pinHash&&await demoHash(req.password||'',candidate.pinSalt)===candidate.pinHash){member=candidate;break;}
     if(admin?req.password!=='demo-admin-2027':!member)throw new ApiError('AUTH','이름 또는 비밀번호를 확인하세요.');
     const session={role:admin?'admin':'teacher',memberId:member?.id||null,...(demoSchool?{schoolId:demoSchool.id}:{})};
     const token=crypto.randomUUID();sessions.set(token,session);
@@ -103,15 +107,15 @@ function demoRequest(action,req){
   }else if(action==='updateProfile'){
     if(!state.settings.accepting)throw new ApiError('CLOSED','현재 희망 입력이 마감되었습니다.');
     const m=member(session.memberId);m.note=String(req.note||'').trim().slice(0,200);
-    if(req.pin){if(!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','비밀번호는 숫자 4자리입니다.');m.pin=req.pin;}
+    if(req.pin){if(!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','비밀번호는 숫자 4자리입니다.');await setDemoPin(m,req.pin);}
     if(req.identityNote!==undefined){const note=String(req.identityNote).trim();if(note.length>100||m.identityStatus==='pending'&&!note)throw new ApiError('VALIDATION','현재 담당 메모를 1~100자로 입력하세요.');if(m.identityNote!==note){m.identityNote=note;m.identityStatus=note?'pending':'none';}}
   }else if(action==='createMembers'){
     const names=state.members.map(m=>m.name);
     for(const m of req.members){if(!m.name||names.includes(m.name)||m.pin&&!/^\d{4}$/.test(m.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');names.push(m.name);}
-    state.members.push(...req.members.map(m=>({...m,id:crypto.randomUUID(),placement:null,note:'',updatedAt:new Date().toISOString()})));
+    const additions=[];for(const m of req.members){const added={id:crypto.randomUUID(),name:m.name,placement:null,note:'',updatedAt:new Date().toISOString()};if(m.pin)await setDemoPin(added,m.pin);additions.push(added);}state.members.push(...additions);
   }else if(action==='editMember'){
     if(!req.name||member(req.memberId).name!==req.name&&state.members.some(m=>m.id!==req.memberId&&m.name===req.name)||req.pin&&!/^\d{4}$/.test(req.pin))throw new ApiError('VALIDATION','중복 이름이나 비밀번호 형식을 확인하세요.');
-    member(req.memberId).name=req.name;if(req.pin)member(req.memberId).pin=req.pin;
+    member(req.memberId).name=req.name;if(req.pin)await setDemoPin(member(req.memberId),req.pin);
     if(req.note!==undefined)member(req.memberId).note=String(req.note).trim().slice(0,200);
     if(req.placement!==undefined){if(!admin&&Object.hasOwn(req,'expectedPlacement')&&(member(req.memberId).placement||null)!==(req.expectedPlacement||null))throw new ApiError('CONFLICT','본인의 카드가 다른 화면에서 이동되었습니다. 최신 위치를 확인하세요.');
     slot(req.placement);member(req.memberId).placement=req.placement||null;}
@@ -140,7 +144,7 @@ function view(state,session){
   const shown=state.members.filter(m=>admin||mode==='all'||m.id===session.memberId||allowed&&ids.includes(m.id));
   state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=14;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;}
   safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
-  safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
+  safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }
 function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:14,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
