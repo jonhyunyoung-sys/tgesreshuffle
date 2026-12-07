@@ -26,3 +26,8 @@ body.screen-overview{overflow:hidden}.screen-overview main{max-width:none;paddin
   .teacher-board .teacher-slots{padding-left:.3rem;padding-right:.3rem}
   .teacher-board .own-card,.teacher-board .peer-card{padding-left:.45rem;padding-right:.45rem}
 }
+.admin-page .role-grip{cursor:grab;touch-action:none;flex:none;color:#1746a2;background:#e5edff;border:1px solid #7997d1}
+.admin-page .role-grip:active{cursor:grabbing}
+.admin-page .slot.role-drop-before{box-shadow:0 -4px 0 #1457e1}
+.admin-page .slot.role-drop-after{box-shadow:0 4px 0 #1457e1}
+.admin-page .column.role-drop-into,.admin-page .slot.drag-over,.admin-page .column.drag-over{outline:3px solid #1457e1;outline-offset:2px}

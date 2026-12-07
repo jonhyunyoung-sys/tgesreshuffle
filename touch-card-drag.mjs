@@ -1,9 +1,9 @@
 import {edgeVelocity} from './drag-scroll.mjs';
 // Native HTML drag events are not a reliable touch input path. Keep touch drops in client coordinates.
-export function createTouchCardDrag(board,viewport,{canDrag=()=>true,canStart=()=>true,cardSelector='[data-own-card]',scrollPage=false,onDrop=()=>{},onStart=()=>{},onFinish=()=>{},holdMs=40}={}){
+export function createTouchCardDrag(board,viewport,{canDrag=()=>true,canStart=()=>true,cardSelector='[data-own-card]',scrollPage=false,onDrop=()=>{},onStart=()=>{},onFinish=()=>{},holdMs=40,findTarget=node=>node?.closest('[data-slot]'),dropValue=target=>target.dataset.slot}={}){
   let gesture=null,timer=0,frame=0,lastTime=0,ghost=null,target=null,suppressUntil=0;
   function mark(slot){if(target===slot)return;target?.classList.remove('drag-over');target=slot;target?.classList.add('drag-over');}
-  function hit(x,y){const node=document.elementFromPoint(x,y),slot=node?.closest('[data-slot]');return slot&&board.contains(slot)?slot:null;}
+  function hit(x,y){const slot=findTarget(document.elementFromPoint(x,y));return slot&&board.contains(slot)?slot:null;}
   function reset(notify=true){const engaged=!!gesture;clearTimeout(timer);timer=0;cancelAnimationFrame(frame);frame=0;lastTime=0;mark(null);ghost?.remove();ghost=null;gesture?.card.classList.remove('touch-drag-source');gesture=null;delete board.dataset.touchDragging;if(engaged&&notify)onFinish();}
   function paint(){if(!ghost||!gesture)return;ghost.style.transform=`translate(${gesture.x-ghost.offsetWidth/2}px,${gesture.y-ghost.offsetHeight-16}px)`;mark(hit(gesture.x,gesture.y));}
   function tick(time){
@@ -12,7 +12,7 @@ export function createTouchCardDrag(board,viewport,{canDrag=()=>true,canStart=()
   }
   function activate(){
     timer=0;if(!gesture||gesture.panning||!canDrag()||board.dataset.pinching||Math.abs(viewport.scrollTop-gesture.scrollY)>1||Math.abs(viewport.scrollLeft-gesture.scrollX)>1){reset();return;}
-    gesture.active=true;board.dataset.touchDragging='true';gesture.card.classList.add('touch-drag-source');ghost=document.createElement('div');ghost.className='touch-drag-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=gesture.card.querySelector?.('.teacher-name')?.textContent||gesture.card.textContent;document.body.append(ghost);paint();frame=requestAnimationFrame(tick);
+    gesture.active=true;board.dataset.touchDragging='true';gesture.card.classList.add('touch-drag-source');ghost=document.createElement('div');ghost.className='touch-drag-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=gesture.card.querySelector?.('.teacher-name')?.textContent||gesture.card.getAttribute?.('aria-label')||gesture.card.textContent;document.body.append(ghost);paint();frame=requestAnimationFrame(tick);
   }
   viewport.addEventListener('touchstart',event=>{
     if(event.touches.length!==1){if(gesture?.active)suppressUntil=Date.now()+450;reset();return;}
@@ -26,7 +26,7 @@ export function createTouchCardDrag(board,viewport,{canDrag=()=>true,canStart=()
   viewport.addEventListener('touchend',event=>{
     if(!gesture)return;const active=gesture.active,touch=Array.from(event.changedTouches).find(t=>t.identifier===gesture.id);let destination=null;
     if(active&&touch&&event.touches.length===0&&canDrag()&&!board.dataset.pinching){destination=hit(touch.clientX,touch.clientY);if(event.cancelable)event.preventDefault();}
-    const placement=destination?.dataset.slot,card=gesture.card;if(active||gesture.panning){suppressUntil=Date.now()+450;if(event.cancelable)event.preventDefault();}reset(false);try{if(destination)onDrop(placement,card);}finally{onFinish();}
+    const card=gesture.card;if(active||gesture.panning){suppressUntil=Date.now()+450;if(event.cancelable)event.preventDefault();}reset(false);try{if(destination)onDrop(dropValue(destination,touch),card);}finally{onFinish();}
   },{passive:false,capture:true});
   viewport.addEventListener('touchcancel',()=>{if(gesture?.active)suppressUntil=Date.now()+450;reset();},{passive:true,capture:true});
   viewport.addEventListener('scroll',()=>{if(gesture&&!gesture.active&&!gesture.panning)reset();},{passive:true});

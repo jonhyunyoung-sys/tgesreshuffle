@@ -2,6 +2,7 @@ import {CARD_COLORS} from './inline-card.mjs';
 import {copy,groups} from './core.mjs';
 import {expandAdminPositions} from './admin-positions.mjs';
 import {convertGradesToPools} from './grade-pools.mjs';
+import {moveRole} from './role-move.mjs';
 const fields=['name','placement','note','privateNote','adminColor','identityNote','identityStatus','identityReviewedAt'];
 const value=(m,key)=>key==='placement'||key==='identityReviewedAt'?(m[key]||null):key==='identityStatus'?(m[key]||'none'):(m[key]||'');
 const editable=m=>Object.fromEntries(fields.map(key=>[key,value(m,key)]));
@@ -63,6 +64,7 @@ export class AdminDraft{
     if(action==='move')member(next,req.memberId).placement=req.placement||null;
     else if(action==='moveBatch'){for(const move of req.moves)member(next,move.id).placement=move.placement||null;}
     else if(action==='gradePools')Object.assign(next,convertGradesToPools(next,{keys:req.keys}).state);
+    else if(action==='moveRole')Object.assign(next,moveRole(next,req));
     else if(action==='createMembers'){
       if(!Array.isArray(req.members)||!req.members.length||req.members.length>200)throw new Error('한 번에 1~200명을 추가하세요.');
       for(const input of req.members){const name=String(input.name||'').trim().normalize('NFC');if(next.members.some(m=>m.name===name))throw new Error(name+' 이름이 이미 있습니다. 기존 카드를 확인하세요.');next.members.push({id:input.id||crypto.randomUUID(),name,placement:input.placement||null,note:input.note||'',privateNote:'',adminColor:input.adminColor||'',identityNote:input.identityNote||'',identityStatus:'none',updatedAt:now});}

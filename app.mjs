@@ -11,6 +11,8 @@ import {AdminDropAutosave} from './admin-drop-autosave.mjs';
 import {createAdminBoardRenderer} from './admin-board-render.mjs';
 import {createAdminWheel} from './admin-wheel.mjs';
 import {createTouchCardDrag} from './touch-card-drag.mjs';
+import {createRoleDrag} from './role-drag.mjs';
+import {roleMoveContext} from './role-move.mjs';
 import {createTeacherTransport as createBackgroundTransport} from './teacher-transport.mjs';
 import {sharingFormHtml} from './sharing-ui.mjs';
 import {createAdminServerTestPanel} from './admin-server-test.mjs';
@@ -40,6 +42,12 @@ const adminTouchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{
   onStart:()=>{cardDragging=true;adminDropSave?.pause();},
   onDrop:(placement,card)=>{cardDragging=false;moveMember(card.dataset.cardMember,placement).catch(error=>toast(error.message,true));},
   onFinish:()=>{cardDragging=false;adminDropSave?.resume();scheduleAdminPoll(200);}
+});
+createRoleDrag($('#board'),$('#board-viewport'),{
+  getState:()=>state,canDrag:()=>!!adminDraft&&admin()&&!busy&&!inlineEditor&&!cardDragging&&(!boardDrag||boardDrag.kind==='role')&&!adminDropSave?.pending&&!adminDropSave?.running,
+  onStart:()=>{boardDrag={kind:'role'};adminDropSave?.pause();dragScroll.start();},
+  onFinish:()=>{boardDrag=null;dragScroll.stop();adminDropSave?.resume();scheduleAdminPoll(200);},
+  onMove:moveRoleDraft,onError:error=>toast(error.message,true)
 });
 let viewSettings=normalizeViewSettings(),viewKey=null,appliedView='',searchTimer=0,composingSearch=false;
 let currentTeacherIdentity=null;
@@ -192,8 +200,9 @@ function render(){
     return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
       const allMembers=membersBySlot.get(slot.id)||[],members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
+      const roleGrip=editable&&(group.type==='office'||group.poolKind==='general')?`<button class="board-icon role-grip" data-role-drag="${h(slot.id)}" draggable="true" title="직책 끌어 이동 · 눌러 위치 선택" aria-label="${h(group.name+' '+slot.name)} 직책 이동">⠿</button>`:'';
       const slotActions=editable?`<span class="slot-actions"><button class="board-icon" data-add-teacher="${h(slot.id)}" title="이 자리에 선생님 추가" aria-label="${h(slot.name)} 선생님 카드 추가">+</button><button class="board-icon" data-edit-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 수정" title="반·직급 설정">설정</button><button class="board-icon remove-board" data-delete-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 삭제" title="카드 삭제">×</button></span>`:admin()?`<span class="slot-actions"><button class="board-icon" data-add-teacher="" aria-label="고민 중에 선생님 카드 추가" title="선생님 카드 추가">+</button></span>`:'';
-      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header">${slotNameHtml(group,slot,editable)}<span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
+      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header">${roleGrip}${slotNameHtml(group,slot,editable)}<span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
     }).join('')}</article>`;
   }).join('');if(boardRenderer.render(boardHTML))screenFit.schedule();updateDropStatus();
 }
@@ -281,6 +290,7 @@ async function moveMember(id,placement){
   const ok=await mutate('move',{memberId:id,placement:placement||null});if(ok){adminDropSave?.move(id,placement);adminLiveMessage='이동 자동 저장 중';}return ok;
 }
 $('#board').addEventListener('click',event=>{
+  if(event.defaultPrevented)return;
   if(event.target.closest('[data-admin-login]'))return showLogin('admin');
   if(event.target.closest('[data-login]'))return showLogin();
   if(event.target.closest('[data-add-teacher]'))return addTeacherCard(event.target.closest('[data-add-teacher]').dataset.addTeacher);
@@ -291,6 +301,7 @@ $('#board').addEventListener('click',event=>{
   const slotEdit=event.target.closest('[data-edit-slot]');if(slotEdit)return editSlot(slotEdit.dataset.parentBoard,slotEdit.dataset.editSlot);
   const slotDelete=event.target.closest('[data-delete-slot]');if(slotDelete)return deleteSlot(slotDelete.dataset.parentBoard,slotDelete.dataset.deleteSlot);
   if(event.target.closest('[data-order-board]'))return showBoardOrder(event.target.closest('[data-order-board]').dataset.orderBoard);
+  if(event.target.closest('[data-role-drag]'))return showRoleOrder(event.target.closest('[data-role-drag]').dataset.roleDrag);
   if(event.target.closest('[data-edit-board]'))return showBoardEditor(event.target.closest('[data-edit-board]').dataset.editBoard);
   if(event.target.closest('[data-delete-board]'))return deleteBoard(event.target.closest('[data-delete-board]').dataset.deleteBoard);
   if(event.target.closest('[data-add-slot]'))return addBoardSlot(event.target.closest('[data-add-slot]').dataset.addSlot);
@@ -300,7 +311,7 @@ $('#board').addEventListener('click',event=>{
 $('#board').addEventListener('submit',event=>{if(event.target.id!=='welcome-entry-form')return;event.preventDefault();submitTeacherEntry(new FormData(event.target).get('name'),{errorElement:event.target.querySelector('.form-error')});});
 function clearDragMarks(){document.querySelectorAll('.dragover,.board-drop-before,.board-drop-after').forEach(el=>el.classList.remove('dragover','board-drop-before','board-drop-after'));}
 $('#board').addEventListener('dragstart',event=>{
-  if(event.defaultPrevented)return;
+  if(event.defaultPrevented||boardDrag?.kind==='role')return;
   const header=event.target.closest('[data-board-drag]');
   if(header){
     if(!admin()||busy||event.target.closest('.column-actions,details')||!requireCards()){event.preventDefault();return;}
@@ -312,6 +323,7 @@ $('#board').addEventListener('dragstart',event=>{
   cardDragging=true;adminDropSave?.pause();dragScroll.start();event.dataTransfer.setData('text/plain',card.dataset.cardMember);event.dataTransfer.effectAllowed='move';
 });
 $('#board').addEventListener('dragover',event=>{
+  if(event.defaultPrevented)return;
   if(boardDrag&&Array.from(event.dataTransfer.types).includes(BOARD_MIME)){
     const column=event.target.closest('[data-group]');if(!column||column.dataset.group==='waiting'||column.dataset.group===boardDrag.id)return;
     event.preventDefault();clearDragMarks();const rect=column.getBoundingClientRect();column.classList.add(event.clientX>rect.left+rect.width/2?'board-drop-after':'board-drop-before');return;
@@ -321,6 +333,7 @@ $('#board').addEventListener('dragover',event=>{
 $('#board').addEventListener('dragleave',event=>{const slot=event.target.closest('[data-slot]');if(slot&&!slot.contains(event.relatedTarget))slot.classList.remove('dragover');});
 $('#board').addEventListener('dragend',()=>{cardDragging=false;boardDrag=null;clearDragMarks();adminDropSave?.resume();scheduleAdminPoll(200);});
 $('#board').addEventListener('drop',async event=>{
+  if(event.defaultPrevented)return;
   cardDragging=false;
   if(boardDrag&&Array.from(event.dataTransfer.types).includes(BOARD_MIME)){
     event.preventDefault();const drag=boardDrag;boardDrag=null;clearDragMarks();
@@ -364,6 +377,27 @@ async function saveBoardOrder(movingId,targetId,after=false,base=null){
   const settings=reorderBoard(base?.settings||state.settings,movingId,targetId,after);
   if(await saveBoardSettings(settings,base?.revision??state.revision)){toast('보드 순서를 저장했습니다.');return true;}
   return false;
+}
+function moveRoleDraft(value){
+  if(!admin()||busy||!adminDraft||!requireCards())return;
+  if(adminDropSave?.pending||adminDropSave?.running)throw new Error('카드 저장이 끝난 뒤 직책을 이동해 주세요.');
+  if(!commitInline())throw new Error('이름 편집을 마친 뒤 직책을 이동해 주세요.');
+  adminDraft.stage('moveRole',value);state=adminDraft.state;render();
+  toast('직책을 임시 이동했습니다. 상단 반영을 눌러 저장하세요.');
+}
+function showRoleOrder(placement){
+  if(!admin()||busy||!state||!requireCards())return;
+  if(adminDropSave?.pending||adminDropSave?.running)return toast('카드 저장이 끝난 뒤 직책을 이동해 주세요.',true);
+  const choices=[];
+  for(const board of state.settings.offices){
+    try{roleMoveContext(state.settings,placement,board.id);}catch(_){continue;}
+    for(const role of board.roles)if(`${board.id}:${role.id}`!==placement)choices.push({placement,boardId:board.id,targetPlacement:`${board.id}:${role.id}`,after:false,label:`${board.name} · ${role.name} 앞`});
+    choices.push({placement,boardId:board.id,targetPlacement:null,after:false,label:`${board.name} · 맨 아래`});
+  }
+  if(!choices.length)return toast('옮길 수 있는 직책 칸이 없습니다.',true);
+  openDialog('직책 위치 선택',`<p class="form-help">직책의 이름·정원과 배치된 선생님을 함께 옮깁니다. 이동 후 상단 반영으로 저장합니다.</p><form id="role-order-form"><label class="field">옮길 위치<select name="destination">${choices.map((choice,index)=>`<option value="${index}">${h(choice.label)}</option>`).join('')}</select></label>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-role-order" class="button">취소</button><button class="button primary">임시 이동</button></div></form>`);
+  $('#cancel-role-order').onclick=closeDialog;
+  $('#role-order-form').addEventListener('submit',event=>{event.preventDefault();try{const raw=new FormData(event.target).get('destination');if(!/^\d+$/.test(String(raw))||!choices[Number(raw)])throw new Error('이동할 위치를 선택하세요.');moveRoleDraft(choices[Number(raw)]);dialog.close();}catch(error){formError(error);}});
 }
 function showBoardOrder(id){
   if(!admin()||busy||!requireCards())return;
