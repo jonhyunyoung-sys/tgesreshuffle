@@ -11,6 +11,7 @@ import {createScreenFit} from './screen-fit.mjs';
 import {createDragScroll} from './drag-scroll.mjs';
 import {TeacherLiveDraft} from './teacher-live-draft.mjs';
 import {TeacherAutosave} from './teacher-autosave.mjs';
+import {saveStatus} from './save-status.mjs';
 import {createTeacherTransport} from './teacher-transport.mjs';
 import {request,isDemo} from './api.mjs';
 import {entryIdentity,identityForMember,rememberEntry,rememberedIdentity,forgetAutoEntry,normalizeTeacherName} from './teacher-entry.mjs';
@@ -28,7 +29,7 @@ const mobileView=window.matchMedia?.('(max-width: 1024px), (pointer: coarse)')?.
 const layoutKey=mobileView?'jarimoeum-teacher-layout-mobile-v1':'jarimoeum-teacher-layout',savedLayout=storage.getItem(layoutKey);
 let layout=initialTeacherLayout(savedLayout,mobileView);if(mobileView&&!['fit','screen'].includes(savedLayout))boardZoom.set(1);
 const touchDrag=createTouchCardDrag($('#board'),$('#board-viewport'),{canDrag:()=>!!draft&&!!state?.settings.accepting,onDrop:move,onStart:()=>{gestureActive=true;autosave?.pause();},onFinish:finishGesture});
-let draft=null,autosave=null,pollTimer=0;const cadence=new LiveCadence();
+let draft=null,autosave=null,pollTimer=0,statusTimer=0;const cadence=new LiveCadence();
 const teacherRequest=createTeacherTransport({apiUrl:isDemo?'':window.APP_CONFIG.apiUrl,fallback:request});
 const boardUpdates=createBoardUpdates({storage,onChange:hint=>{if(draft&&(hint.schoolId||'legacy')===scope&&hint.revision>draft.server.revision){cadence.activity();schedulePoll(200);}}});
 const schoolEntry=createSchoolEntry({invite,storage,identityKey,legacyKeys:[`jarimoeum-entry-v1-${isDemo?'demo':'live'}`,`jarimoeum-entry-v1-${isDemo?'demo':'live'}-legacy`],request:teacherRequest});
@@ -36,11 +37,11 @@ const outboxStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStor
 let auth=null,state=null,entering=false,restoring=false,reading=false,uncertain=false,epoch=0,message='',font=110,toastTimer;
 try{const saved=JSON.parse(sessionStorage.getItem(sessionKey));if(saved?.session?.role==='teacher'&&(saved.session.schoolId||'legacy')===scope&&(!saved.session.expiresAt||saved.session.expiresAt>Date.now()))auth=saved;const value=Number(storage.getItem('jarimoeum-teacher-font'));if(value>=100&&value<=160)font=value;}catch(_){}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,6500);}
-function clearAuth(){autosave?.dispose();autosave=null;auth=null;state=null;draft=null;gestureActive=false;dragging=false;touchDrag.cancel();layers.clear();clearTimeout(pollTimer);epoch++;uncertain=false;try{sessionStorage.removeItem(sessionKey);}catch(_){}dialog.close();render();}
+function clearAuth(){clearTimeout(statusTimer);autosave?.dispose();autosave=null;auth=null;state=null;draft=null;gestureActive=false;dragging=false;touchDrag.cancel();layers.clear();clearTimeout(pollTimer);epoch++;uncertain=false;try{sessionStorage.removeItem(sessionKey);}catch(_){}dialog.close();render();}
 function installDraft(initial){
   if(initial.school?.name)$('#entry-title').textContent=initial.school.name+' · 선생님 입장';
   autosave?.dispose();const model=new TeacherLiveDraft(initial,auth.session.memberId,sendDraft);draft=model;
-  autosave=new TeacherAutosave(model,{storage:outboxStorage,key:`jarimoeum-teacher-outbox-v1-${isDemo?'demo':'live'}-${scope}-${model.memberId}`,onStatus:()=>{if(draft===model)updateStatus();},onSaved:()=>{if(draft===model)boardUpdates.publish(model.server);},onState:()=>{if(draft===model)queueRender();},onBackground:()=>{if(draft===model)queueRender();}});state=model.state;
+  autosave=new TeacherAutosave(model,{storage:outboxStorage,key:`jarimoeum-teacher-outbox-v1-${isDemo?'demo':'live'}-${scope}-${model.memberId}`,onStatus:()=>{if(draft===model)updateStatus();},onSaved:()=>{if(draft===model)boardUpdates.publish({...model.server,revision:Math.max(model.server.revision,model.ackRevision||0)});},onState:()=>{if(draft===model)queueRender();},onBackground:()=>{if(draft===model)queueRender();}});state=model.state;
   if(model.needsSync)autosave.changed(500);schedulePoll();
 }
 function queueRender(){if(gestureActive){render({actor:false});return;}render();}
@@ -61,12 +62,12 @@ function openPanel(title,id){open(title,'');$('#dialog-body').append($('#'+id));
 dialog.addEventListener('close',releasePanel);
 function updateStatus(){
   if(!draft)return;const status=autosave?.status||{},pending=draft.needsSync,busy=!!status.saving,error=status.error;
-  $('#draft-status').textContent=error?(status.retrying?'재시도 대기':'저장 확인'):status.paused?'이동 중':busy?'저장 중':pending?'저장 대기':'저장됨';$('#draft-status').classList.toggle('pending',pending||!!error);$('#draft-status').dataset.status=error?'error':busy?'saving':pending?'pending':'saved';
-  const text=status.paused?'드래그 중입니다. 카드를 놓으면 저장을 재개합니다.':error?error.message+(status.retrying?' 잠시 후 자동으로 다시 시도합니다.':''):busy?'백그라운드에서 저장 중입니다. 계속 편집할 수 있습니다.':pending?'변경 내용을 자동 저장합니다.':'자동 저장되었습니다.';
-  $('#menu-state').textContent=error?(status.retrying?'연결을 확인하고 자동 재시도합니다.':'저장 확인이 필요합니다.'):busy?'자동 저장 중':pending?'자동 저장 대기':'자동 저장됨';$('#save-status').textContent=text;$('#save-status').classList.toggle('failed',!!error);
-  const previousQuick=$('#quick-status').textContent;$('#quick-status').textContent=status.storageFailed&&pending?'임시 보관 불가 · 이 화면을 닫기 전 저장을 확인하세요.':error?(status.retrying?'연결 대기 · 자동으로 다시 저장합니다.':'자동 저장 확인 필요 · 메뉴의 저장에서 확인'):'';$('#quick-status').dataset.status=error?'error':pending?'pending':'saved';
+  const presentation=saveStatus({...status,pending});clearTimeout(statusTimer);if((busy||status.retrying)&&!status.paused){statusTimer=setTimeout(updateStatus,1000);statusTimer?.unref?.();}
+  $('#draft-status').textContent=presentation.label;$('#draft-status').classList.toggle('pending',pending||!!error);$('#draft-status').dataset.status=presentation.tone;layers.card?.setAttribute('data-save-state',presentation.tone);layers.card?.setAttribute('aria-describedby','draft-status');
+  $('#menu-state').textContent=presentation.label;$('#save-status').textContent=presentation.message;$('#save-status').classList.toggle('failed',presentation.tone==='error');
+  const previousQuick=$('#quick-status').textContent;$('#quick-status').textContent=status.storageFailed&&pending?'임시 보관 불가 · 이 화면을 닫기 전 저장을 확인하세요.':error||status.offline||status.slow?presentation.message:'';$('#quick-status').dataset.status=error?'error':pending?'pending':'saved';
   if(layers.unavailable){$('#quick-status').textContent='자리 구성이 바뀌어 내 카드를 고민 중에 임시 표시했습니다. 위치를 다시 골라 주세요.';$('#quick-status').dataset.status='error';}
-  controlMenu.update({ready:true,pending,saving:busy,error:!!error});$('#reset-draft').disabled=!draft.history.length||!state.settings.accepting;$('#save-confirm').disabled=busy;
+  controlMenu.update({ready:true,pending,saving:busy,error:!!error});$('#reset-draft').disabled=!draft.history.length||!state.settings.accepting;$('#save-confirm').disabled=busy||status.retrying||error?.code==='CONFLICT';$('#resolve-conflict').hidden=!error||!['CONFLICT','CLOSED','VALIDATION'].includes(error.code);
   $('#save-confirm').textContent=error?'다시 저장 시도':'지금 저장·최신자료 받기';$('#conflict-review').hidden=!error||!['CONFLICT','CLOSED','VALIDATION'].includes(error.code);$('#saved-position').textContent='마지막 저장 위치: '+ownPlacementLabel(draft.server,draft.memberId);
   $('#refresh-list').setAttribute('aria-busy',String(reading||!!status.reading));$('#refresh-list').disabled=reading;if(previousQuick!==$('#quick-status').textContent)screenFit.schedule();
 }
@@ -117,7 +118,7 @@ async function refresh(quiet=false){
 function renderActorOnly(){if(!draft)return;state=draft.state;const own=draft.own;if(!layers.hasDock(own.placement)){render();return;}$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);if(layers.renderActor(state,own.id))screenFit.schedule();updateStatus();}
 function move(placement){if(!draft||!draft.state.settings.accepting)return;if(!groups(draft.state.settings).some(group=>group.slots.some(slot=>slot.id===(placement||'')))){toast('자리 구성이 바뀌었습니다. 최신 보드에서 다시 선택해 주세요.');return;}if(draft.move(placement)){epoch++;dialog.close();changed(0);renderActorOnly();autosave?.flush().catch(()=>{});}}
 async function apply(){
-  if(!autosave)return;try{await autosave.drain({retry:true,force:true});toast('자동 저장 완료 · 최신자료를 확인했습니다.');queueRender();}catch(error){toast(error.message,true);updateStatus();}
+  if(!autosave)return;try{await autosave.drain({retry:true,force:true});await autosave.refresh();toast('자동 저장 완료 · 최신자료를 확인했습니다.');queueRender();}catch(error){toast(error.message,true);updateStatus();}
 }
 async function reviewConflict(){
   if(!draft||draft.pending)return;
@@ -138,7 +139,7 @@ function editMemo(key,input){if(!draft)return;if(draft.edit({[key]:input.value})
 for(const [id,key] of [['private-memo','privateNote'],['public-memo','note'],['identity-memo','identityNote']])$('#'+id).addEventListener('input',e=>editMemo(key,e.target));
 $('#teacher-layout').onchange=e=>{layout=e.target.value;if(layout==='screen')boardZoom.set(1);storage.setItem(layoutKey,layout);render();};
 $('#entry-form').onsubmit=e=>{e.preventDefault();enter(new FormData(e.target).get('name'));};
-$('#choose').onclick=choose;$('#apply').onclick=()=>{if(draft)openPanel('자동 저장 상태','save-panel');};$('#save-confirm').onclick=apply;$('#compare-latest').onclick=reviewConflict;
+$('#choose').onclick=choose;$('#apply').onclick=()=>{if(draft)openPanel('자동 저장 상태','save-panel');};$('#save-confirm').onclick=apply;$('#compare-latest').onclick=reviewConflict;$('#resolve-conflict').onclick=reviewConflict;
 function refreshList(){return refresh();}$('#refresh').onclick=refreshList;$('#refresh-list').onclick=refreshList;
 $('#reset-draft').onclick=()=>{if(!draft?.history.length)return;open('최근 변경 되돌리기','<p class="form-help">최근 내 변경을 되돌릴까요? 이미 자동 저장되었다면 이전 내용으로 다시 저장합니다.</p><div class="dialog-actions"><button id="keep-editing" class="button">계속 편집</button><button id="cancel-confirm" class="button primary">되돌리기</button></div>');$('#keep-editing').onclick=()=>dialog.close();$('#cancel-confirm').onclick=()=>{try{if(draft.undo()){changed(200);render();}dialog.close();}catch(error){toast(error.message,true);}};};
 $('#find-me').onclick=()=>{if(!draft)return;open('찾기',`<p class="find-position">${h(ownPlacementLabel(state,draft.memberId))}</p><button id="find-confirm" class="button primary full">내 카드로 이동</button>`);$('#find-confirm').onclick=()=>{dialog.close();const card=$('[data-own-card]');card?.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});card?.focus({preventScroll:true});card?.classList.add('located');setTimeout(()=>card?.classList.remove('located'),2500);};};
@@ -163,6 +164,7 @@ async function init(){
   const identity=rememberedIdentity(storage,identityKey);restoring=!!auth||!!identity;$('#entry-intro').textContent=restoring?'내 보드를 불러오고 있습니다…':'이름을 입력하고 희망 자리를 골라주세요.';render();
   if(restoring)try{if(auth)await refresh(true);else await resumeRemembered(identity);}catch(error){clearAuth();$('#entry-form .form-error').textContent=error.message;}finally{restoring=false;$('#entry-intro').textContent='이름을 입력하고 희망 자리를 골라주세요.';render();}
 }
+window.addEventListener('offline',()=>{updateStatus();});
 window.addEventListener('online',()=>{if(autosave&&!['CONFLICT','CLOSED','AUTH','ENTRY_NOT_FOUND','SERVER_UPDATE'].includes(autosave.status.error?.code))autosave.flush({retry:true}).catch(()=>{});schedulePoll(1000);});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedulePoll(1000);});
 window.addEventListener('pagehide',()=>{autosave?.persist();if(autosave?.draft.needsSync&&!autosave.status.blocked)autosave.flush().catch(()=>{});});

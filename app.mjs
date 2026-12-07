@@ -81,14 +81,15 @@ function installDropAutosave(){
   saver=new AdminDropAutosave(model,{
     settle:async()=>{while(!saver.disposed&&(cardDragging||boardDrag||inlineEditor||dialog.open))await new Promise(resolve=>setTimeout(resolve,40));},
     onState:()=>{if(adminDraft!==model)return;state=model.state;adminLiveMessage='이동 자동 저장 완료';render();},
-    onSaved:result=>{if(adminDraft===model){boardUpdates.publish(result);adminCadence.activity();}},
+    onSaved:()=>{if(adminDraft===model){boardUpdates.publish(model.latest);adminCadence.activity();}},
     onStatus:()=>{if(adminDraft===model)updateDropStatus();}
   });adminDropSave=saver;
 }
 function updateDropStatus(){
   const saver=adminDropSave,model=adminDraft;if(!saver||!model||!state)return;const working=!!saver.running;
   $('#apply-simulation').disabled=busy||working||!(model.dirty||inlineDirty());$('#undo-simulation').disabled=busy||working||!(model.history.length||inlineDirty());$('#reset-simulation').disabled=busy||working||!(model.dirty||inlineDirty());
-  const message=saver.error?'이동 저장 확인 필요 · '+saver.error.message:saver.paused?'드래그 중 · 놓으면 이동 저장을 재개합니다':working||saver.pending?'이동을 백그라운드에서 저장 중 · 계속 드래그할 수 있습니다':'';
+  $('#review-drop-conflict').hidden=saver.error?.code!=='CONFLICT';
+  const message=saver.error?(saver.timer?'서버 대기 · 자동 재시도 예정 · 계속 이동해도 최종 위치를 보관합니다':'이동 저장 확인 필요 · '+saver.error.message):saver.paused?'드래그 중 · 놓으면 이동 저장을 재개합니다':working||saver.pending?'이동을 백그라운드에서 저장 중 · 계속 드래그할 수 있습니다':'';
   if(message)$('#sync-label').textContent=message;
   $('#quick-status').textContent=`${state.members.length}명 · ${message||((model.dirty||inlineDirty())?'나머지 미반영 변경은 상단 반영으로 저장':'이동 자동 저장 · 최신 자료 자동 갱신')}`;$('#quick-status').dataset.status=saver.error?'error':saver.pending||model.dirty||inlineDirty()?'pending':'saved';
 }
@@ -336,6 +337,17 @@ $('#undo-simulation').onclick=()=>{if(!busy&&inlineEditor){inlineEditor=null;ren
 $('#reset-simulation').onclick=()=>{if(!busy&&adminDraft&&!adminDropSave?.running){adminDropSave?.clear();inlineEditor=null;adminDraft.reset();state=adminDraft.state;receiveAdminIncoming();render();toast('미반영 변경을 취소했습니다.');}};
 $('#cancel-simulation').onclick=()=>refresh();
 $('#apply-simulation').onclick=applySimulation;
+$('#review-drop-conflict').onclick=async()=>{
+  const saver=adminDropSave;if(!saver||saver.running||saver.paused||!commitInline())return;
+  const serial=saver.serial;
+  try{
+    const latest=await request('getState',{token:auth.token,fresh:true});
+    if(saver!==adminDropSave||saver.serial!==serial)return toast('이동 내용이 바뀌었습니다. 충돌 확인을 다시 눌러 주세요.');
+    const rows=[...saver.moves].map(([id,item])=>{const member=latest.members.find(m=>m.id===id),local=state.members.find(m=>m.id===id);return `<section class="sync-compare"><b>${h(local?.name||'선생님')}</b><p>서버: ${h(member?slotLabel(latest.settings,member.placement):'삭제된 회원')}</p><p>내 화면: ${h(slotLabel(state.settings,item.placement))}</p></section>`;}).join('');
+    openDialog('이동 충돌 확인',`<p class="form-help">같은 카드가 다른 화면에서 이동했습니다. 아래 선택은 이동 위치에만 적용하며 다른 미반영 정보는 유지합니다.</p>${rows}${errorHtml()}<div class="dialog-actions"><button id="drop-use-server" class="button">서버 위치 적용</button><button id="drop-keep-local" class="button primary">내 위치로 다시 저장</button></div>`);
+    for(const [selector,keep] of [['#drop-use-server',false],['#drop-keep-local',true]])content.querySelector(selector).onclick=()=>{try{saver.resolveMoves(latest,keep);dialog.close();render();}catch(error){formError(error);}};
+  }catch(error){toast(error.message,true);}
+};
 
 async function saveBoardOrder(movingId,targetId,after=false,base=null){
   if(!admin()||busy||!requireCards())return false;

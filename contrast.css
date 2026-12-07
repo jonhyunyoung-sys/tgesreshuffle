@@ -71,3 +71,13 @@
   .teacher-page .teacher-board .own-card .teacher-name{color:HighlightText}
   .board .slot.my-slot,.board .teacher-card.changed,.board .teacher-card.located{outline-color:Highlight}
 }
+
+/* Save state is visible without expanding a card or blocking drag gestures. */
+.teacher-page #draft-status[data-status="saved"]{background:#17663e!important;color:#fff!important;border:2px solid #0c4327}
+.teacher-page #draft-status[data-status="saving"],.teacher-page #draft-status[data-status="pending"]{background:#ffd64b!important;color:#382500!important;border:2px solid #a96b00}
+.teacher-page #draft-status[data-status="error"]{background:#b51f35!important;color:#fff!important;border:2px solid #761025}
+.teacher-page .conflict-alert{background:#b51f35;color:white;border:2px solid #761025;min-height:40px;margin:4px 0;width:100%}
+.teacher-page .own-card{position:relative}
+.teacher-page .own-card[data-save-state]::after{content:"";position:absolute;right:3px;top:3px;width:7px;height:7px;border-radius:50%;border:1px solid white;pointer-events:none;background:#5bd18b}
+.teacher-page .own-card[data-save-state="saving"]::after,.teacher-page .own-card[data-save-state="pending"]::after{background:#ffd64b}
+.teacher-page .own-card[data-save-state="error"]::after{background:#ff526b}

@@ -42,6 +42,7 @@ export class AdminDraft{
     try{const merged=mergeRemote(this.base,this.state,latest),history=this.history.map(item=>mergeRemote(this.base,item,latest).state);this.base=merged.base;this.state=merged.state;this.history=history;this.latest=copy(latest);this.remoteConflicts=merged.conflicts;this._patchCache=null;return true;}catch(_){return false;}
   }
   confirmDrop(result,patch){
+    result=expandAdminPositions(this.latest,result);
     this._patchCache=null;
     const latest=result.revision>=this.latest.revision?result:this.latest;
     const expected=new Map(this.latest.members.map(member=>[member.id,member.placement||null]));for(const row of patch.update)if(Object.hasOwn(row.after,'placement'))expected.set(row.id,row.after.placement);

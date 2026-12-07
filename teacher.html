@@ -15,7 +15,7 @@
     <section id="entry" class="teacher-entry"><h1 id="entry-title">새 학기, 나의 자리</h1><p id="entry-intro">이름을 입력하고 희망 자리를 골라주세요.</p><form id="entry-form"><label class="field">선생님 이름<input name="name" autocomplete="name" maxlength="30" placeholder="이름을 입력하세요" required></label><p class="form-error" role="alert"></p><button class="button primary full">이름으로 입장</button></form><a class="admin-link" href="./admin.html">관리자 페이지</a></section>
     <section id="workspace" hidden>
       <div class="teacher-heading"><div><p class="eyebrow">선생님 희망 배치</p><h1 id="title"></h1></div><button id="refresh-list" class="button list-refresh" aria-label="선생님 목록 새로고침"><span class="refresh-icon" aria-hidden="true">↻</span>목록 새로고침</button></div>
-      <section class="my-position quick-position" aria-label="내 카드 위치"><div><span id="my-name"></span><strong id="my-position"></strong></div><span id="draft-status" class="identity-badge"></span></section><p id="quick-status" class="quick-status" role="status" aria-live="polite"></p>
+      <section class="my-position quick-position" aria-label="내 카드 위치"><div><span id="my-name"></span><strong id="my-position"></strong></div><span id="draft-status" class="identity-badge" role="status" aria-live="polite"></span></section><button id="resolve-conflict" class="button conflict-alert" hidden>저장 충돌 확인</button><p id="quick-status" class="quick-status" role="status" aria-live="polite"></p>
       <div id="board-viewport" class="board-viewport"><div class="board-canvas"><section id="board" class="board teacher-board" data-layout="fit" tabindex="-1" aria-label="희망 배치 보드"></section></div></div>
       
     </section>
