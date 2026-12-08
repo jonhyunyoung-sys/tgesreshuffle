@@ -197,7 +197,7 @@ function render(){
     const editable=admin()&&group.type!=='waiting';
     const controls=editable?`<div class="column-actions" aria-label="${h(group.name)} 관리"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="${h(group.name)} 선생님 카드 추가">👤+</button>${group.poolKind==='head'?'':`<button class="board-icon" data-add-slot="${h(group.id)}" title="${group.type==='grade'&&!group.poolKind?'반 추가':'직급 추가'}" aria-label="${h(group.name)} ${group.type==='grade'&&!group.poolKind?'반 추가':'직급 추가'}">+</button>`}<button class="board-icon" data-edit-board="${h(group.id)}" title="보드 수정" aria-label="${h(group.name)} 보드 수정">설정</button><button class="board-icon remove-board" data-delete-board="${h(group.id)}" title="보드 삭제" aria-label="${h(group.name)} 보드 삭제">×</button></div>`:admin()?`<div class="column-actions"><button class="board-icon" data-add-teacher-board="${h(group.id)}" title="선생님 카드 추가" aria-label="고민 중 보드에 선생님 카드 추가">👤+</button></div>`:'';
     const grip=editable?`<button class="board-grip" data-order-board="${h(group.id)}" aria-label="${h(group.name)} 보드 순서 변경" title="끌어서 보드 순서 변경 · 클릭하여 위치 선택">⠿</button>`:'';
-    return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2>${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
+    return `<article class="column ${group.type}" data-group="${h(group.id)}" aria-label="${h(group.name)}"><header class="column-head" ${editable?`data-board-drag="${h(group.id)}" draggable="true"`:''}><div class="column-heading-row"><div class="column-heading">${grip}<h2 title="${h(group.name)}">${h(group.name)}</h2><span class="column-count">${groupCount}</span></div>${controls}</div><p>${h(group.subtitle)}</p></header>${group.slots.map(slot=>{
       const allMembers=membersBySlot.get(slot.id)||[],members=allMembers.filter(m=>m.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       const roleGrip=editable&&(group.type==='office'||group.poolKind==='general')?`<button class="board-icon role-grip" data-role-drag="${h(slot.id)}" draggable="true" title="직책 끌어 이동 · 눌러 위치 선택" aria-label="${h(group.name+' '+slot.name)} 직책 이동">⠿</button>`:'';
@@ -209,12 +209,12 @@ function render(){
 function slotNameHtml(group,slot,editable){
   if(!editable)return `<b>${h(slot.name)}</b>`;
   if(inlineEditor?.kind==='slot'&&inlineEditor.id===slot.id)return `<input class="card-name-input slot-name-input" data-inline-name="${h(slot.id)}" data-editing-slot="${h(slot.id)}" name="name" maxlength="30" required aria-label="${h(group.name+' '+(group.type==='grade'?'반':'직급')+' 이름 수정')}" value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`;
-  return `<button type="button" class="slot-name-button" data-edit-slot-name="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name+' 이름 수정')}">${h(slot.name)}</button>`;
+  return `<button type="button" class="slot-name-button" title="${h(slot.name)}" data-edit-slot-name="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name+' 이름 수정')}">${h(slot.name)}</button>`;
 }
 function cardHtml(member,baseMembers){
   const editing=inlineEditor?.kind!=='slot'&&inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:'';
-  const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name">${h(member.displayName||member.name)}</span></span></span></button>`;
+  const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name" title="${h(member.displayName||member.name)}">${h(member.displayName||member.name)}</span></span></span></button>`;
   return `<article class="teacher-card ${editing?'is-name-editing':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${name}${actions}</article>`;
 }
 
@@ -267,13 +267,34 @@ async function logout(discard=false){
 function showAccount(){
   if(!auth)return showLogin();
   if(admin()){
-    openDialog('관리자 계정','<p class="form-help">편집은 임시 적용되며 상단 반영 버튼으로 저장합니다.</p><div class="dialog-actions"><button id="reauth-admin" class="button">입장 코드로 다시 인증</button><button id="switch-account" class="button">선생님 페이지 열기</button><button id="logout" class="button">로그아웃</button></div>');
+    openDialog('관리자 계정',`<p class="form-help">편집은 임시 적용되며 상단 반영 버튼으로 저장합니다.</p>${state.school?'<button id="change-admin-code" class="button">관리자 코드 변경</button>':'<p class="form-help">관리자 입장 코드를 사용하려면 먼저 기존 학교 자료를 입장 코드에 연결하세요.</p>'}<div class="dialog-actions"><button id="reauth-admin" class="button">입장 코드로 다시 인증</button><button id="switch-account" class="button">선생님 페이지 열기</button><button id="logout" class="button">로그아웃</button></div>`);
+    if(state.school)$('#change-admin-code').onclick=showCodeChange;
     $('#reauth-admin').onclick=()=>showLogin('admin');$('#switch-account').onclick=()=>{try{window.open(teacherLink(location.href,state.school),'_blank','noopener,noreferrer');}catch(error){toast(error.message,true);}};$('#logout').onclick=()=>logout();return;
   }
   const own=state.members.find(m=>m.id===auth.session.memberId);
   openDialog(`${own.displayName||own.name} 선생님`, `<p class="form-help">현재 희망: <b>${h(slotLabel(state.settings,own.placement))}</b></p><form id="profile-form"><label class="field">희망 메모<textarea name="note" maxlength="200" ${state.settings.accepting?'':'disabled'} placeholder="함께 참고할 희망 사항을 적어주세요">${h(own.note)}</textarea></label>${own.identityNote||own.sameNameCount>1?`<label class="field">현재 맡은 학년·반 또는 직급<input name="identityNote" maxlength="100" value="${h(own.identityNote||'')}" ${state.settings.accepting?'':'disabled'} ${own.identityStatus==='pending'?'required':''}></label><p class="form-help">동명이인 확인 메모는 본인과 관리자에게만 표시됩니다.</p>`:''}${errorHtml()}<div class="dialog-actions"><button type="button" id="logout" class="button">나가기</button><button class="button primary" ${state.settings.accepting?'':'disabled'}>저장</button></div></form>`);
   $('#logout').addEventListener('click',logout);
   $('#profile-form').addEventListener('submit',async e=>{e.preventDefault();const form=new FormData(e.target),payload={note:form.get('note')};if(form.has('identityNote'))payload.identityNote=form.get('identityNote');if(await mutate('updateProfile',payload)){dialog.close();toast('내 정보를 저장했습니다.');}});
+}
+function showCodeChange(){
+  if(!admin()||busy||!state?.school)return;
+  if(!isDemo&&state.schemaVersion<16){openDialog('코드 변경 서버 업데이트',`<p class="form-help">최신 apps-script/Code.gs로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 이 페이지를 새로고침하세요. 기존 자료와 입장 코드는 유지됩니다.</p><button id="close-code-update" class="button primary">확인</button>`);$('#close-code-update').onclick=closeDialog;return;}
+  if(adminDropSave?.pending||adminDropSave?.running)return toast('카드 저장이 끝난 뒤 코드를 변경해 주세요.',true);
+  let attempt=null;
+  openDialog('관리자 코드 변경',`<p class="form-help">학교 자료와 교사용 링크·QR은 유지됩니다. 변경 후 다른 관리자 기기는 새 코드로 다시 입장해야 합니다. 현재 화면의 미반영 편집은 유지됩니다.</p><form id="change-school-code-form"><label class="field">현재 관리자 코드<input name="currentCode" type="password" minlength="8" maxlength="64" autocomplete="current-password" required></label><label class="field">새 관리자 코드<input name="newCode" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label><label class="field">새 코드 확인<input name="confirmCode" type="password" minlength="8" maxlength="64" autocomplete="new-password" required></label><p class="form-help">영문·숫자·밑줄·하이픈 8~64자. 새 코드를 따로 보관하세요. 이 변경은 즉시 서버에 저장됩니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-code-change" class="button">취소</button><button class="button primary">코드 변경</button></div></form>`);
+  const codeForm=$('#change-school-code-form');dialog.addEventListener('close',()=>{attempt=null;codeForm.reset?.();},{once:true});
+  $('#cancel-code-change').onclick=closeDialog;
+  $('#change-school-code-form').addEventListener('submit',async event=>{
+    event.preventDefault();if(busy)return;
+    try{
+      const form=new FormData(event.target),currentCode=normalizeSchoolCode(form.get('currentCode')),newCode=normalizeSchoolCode(form.get('newCode'));
+      if(newCode!==normalizeSchoolCode(form.get('confirmCode')))throw new Error('새 코드와 확인 코드가 일치하지 않습니다.');
+      if(currentCode===newCode)throw new Error('현재 코드와 다른 새 코드를 입력하세요.');
+      if(!attempt||attempt.currentCode!==currentCode||attempt.newCode!==newCode)attempt={currentCode,newCode,changeId:crypto.randomUUID()};
+      busy=true;setBusy(true);await request('changeSchoolCode',{token:auth.token,...attempt});
+      event.target.reset?.();attempt=null;dialog.close();toast('관리자 코드를 변경했습니다. 다음 입장부터 새 코드를 사용하세요.');
+    }catch(error){formError(error);}finally{if(busy){busy=false;setBusy(false);render();scheduleAdminPoll(200);}}
+  });
 }
 
 function showMove(id){

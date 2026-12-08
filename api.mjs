@@ -39,12 +39,13 @@ async function demoRequest(action,req){
     }
     if(!school){if(req.create!==true&&action!=='claimLegacySchool')throw new ApiError('SCHOOL_NOT_FOUND','등록된 입장 코드가 없습니다. 새 학교라면 새 보드 만들기를 선택하세요.');const name=String(req.schoolName||'').trim();if(!name||name.length>40)throw new ApiError('VALIDATION','학교 이름을 1~40자로 입력하세요.');school={id:crypto.randomUUID(),codeSalt:crypto.randomUUID(),name,teacherKey:(crypto.randomUUID()+crypto.randomUUID()).replace(/-/g,''),legacyLinked:action==='claimLegacySchool'};school.codeHash=await demoHash(code,school.codeSalt);schools.push(school);localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools));}
     else if(req.create===true)throw new ApiError('EXISTS','이미 등록된 코드입니다.');demoSchool=school;
-    const state=await protectDemoState(loadDemo());storeDemo(state);const session={role:'admin',memberId:null,schoolId:school.id},token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};
+    const state=await protectDemoState(loadDemo());storeDemo(state);const session={role:'admin',memberId:null,schoolId:school.id,adminEpoch:school.adminEpoch||''},token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};
   }
   if(routeSession){if(req.schoolId!==undefined&&req.schoolId!==(routeSession.schoolId||''))throw new ApiError('FORBIDDEN','다른 학교에 접근할 수 없습니다.');if(routeSession.schoolId){demoSchool=schools.find(s=>s.id===routeSession.schoolId);if(!demoSchool)throw new ApiError('UNAUTHORIZED','학교 입장 정보를 확인하세요.');}}
   else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!(['schoolInfo','teacherEntry','teacherResume'].includes(action)||action==='login'&&req.role==='teacher'))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
+  if(routeSession?.role==='admin'){const linked=schools.find(s=>s.legacyLinked);if(demoSchool?(routeSession.adminEpoch||'')!==(demoSchool.adminEpoch||''):linked?.adminEpoch)throw new ApiError('UNAUTHORIZED','관리자 코드가 변경되었습니다. 새 코드로 다시 입장하세요.');}
   if(!routeSession&&!req.schoolId&&schools.some(s=>s.legacyLinked)&&['teacherEntry','teacherResume','login'].includes(action))throw new ApiError('SCHOOL_REQUIRED','관리자는 코드로, 교사는 학교 링크로 입장하세요.');
-  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:15,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
+  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:16,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
   const state=await protectDemoState(loadDemo());if(state._demoCredentialsChanged)storeDemo(state);
   function issue(session){session.schoolId=demoSchool?.id||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
   if(action==='teacherEntry'||action==='teacherResume'){
@@ -72,6 +73,19 @@ async function demoRequest(action,req){
   if(session.role==='teacher'&&!state.members.some(m=>m.id===session.memberId))throw new ApiError('UNAUTHORIZED','삭제된 계정입니다. 관리자에게 문의하세요.');
   if(action==='logout'){sessions.delete(req.token);sessionStorage.removeItem('jarimoeum-demo-auth-'+req.token);return {};}
   const admin=session.role==='admin';
+  if(action==='changeSchoolCode'){
+    if(!admin)throw new ApiError('FORBIDDEN','관리자만 입장 코드를 변경할 수 있습니다.');
+    if(!demoSchool||session.schoolId!==demoSchool.id)throw new ApiError('SCHOOL_REQUIRED','학교 입장 코드로 접속한 뒤 변경하세요.');
+    if(!/^[A-Za-z0-9_-]{1,100}$/.test(req.changeId||''))throw new ApiError('VALIDATION','코드 변경 요청을 확인하세요.');
+    const current=normalizeSchoolCode(req.currentCode),next=normalizeSchoolCode(req.newCode),fingerprint=await demoHash(JSON.stringify([current,next]),demoSchool.id),actor=await demoHash(req.token,demoSchool.id),prior=demoSchool.lastAdminCodeChange;
+    if(prior?.id===req.changeId){if(prior.fingerprint!==fingerprint||prior.actor!==actor)throw new ApiError('VALIDATION','이미 사용한 코드 변경 요청입니다.');return {changed:true};}
+    if(await demoHash(current,demoSchool.codeSalt)!==demoSchool.codeHash)throw new ApiError('AUTH','현재 관리자 코드를 확인하세요.');
+    if(current===next)throw new ApiError('VALIDATION','현재 코드와 다른 새 코드를 입력하세요.');
+    for(const item of schools)if(await demoHash(next,item.codeSalt)===item.codeHash)throw new ApiError('VALIDATION','사용할 수 없는 새 코드입니다. 다른 코드를 입력하세요.');
+    const updated={...demoSchool,codeSalt:crypto.randomUUID(),adminEpoch:crypto.randomUUID(),lastAdminCodeChange:{id:req.changeId,fingerprint,actor}};updated.codeHash=await demoHash(next,updated.codeSalt);
+    const updatedSession={...session,adminEpoch:updated.adminEpoch};
+    localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools.map(item=>item.id===updated.id?updated:item)));sessions.set(req.token,updatedSession);sessionStorage.setItem('jarimoeum-demo-auth-'+req.token,JSON.stringify({token:req.token,session:updatedSession}));return {changed:true};
+  }
   if(action==='getState'){const same=req.knownViewRevision===undefined||req.knownViewRevision===(state.viewRevision||0);return {...(req.knownRevision===state.revision&&same?{unchanged:true,revision:state.revision}:req.compact===true&&req.knownViewRevision===(state.viewRevision||0)?(admin?adminPositionsView(state):positionsView(state,session)):view(state,session)),pollAfterMs:1500};}
   if(action==='adminSync'){if(!admin)throw new ApiError('FORBIDDEN','관리자만 반영할 수 있습니다.');const updated=applyAdminTransaction(state,req.patch,req.batchId);if(updated.revision!==state.revision)storeDemo(updated);return req.compact===true&&req.knownViewRevision===(updated.viewRevision||0)?adminPositionsView(updated):view(updated,session);}
   if(action==='saveSharing'&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
@@ -93,7 +107,7 @@ async function demoRequest(action,req){
       next[key]=desired;if(actual!==desired)changed=true;
     }
     if(changed){if(!state.settings.accepting)throw new ApiError('CLOSED','희망 입력이 마감되었습니다.');for(const key of Object.keys(next)){if(key==='identityNote'&&m[key]!==next[key])m.identityStatus=next[key]?'pending':'none';m[key]=next[key];}m.updatedAt=new Date().toISOString();state.revision++;state.updatedAt=m.updatedAt;storeDemo(state);}
-    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:15,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
+    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:16,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
     return req.compact===true&&req.knownViewRevision===beforeView?positionsView(state,session):view(state,session);
   }
   if(!['move','updateProfile'].includes(action)&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
@@ -142,15 +156,15 @@ async function demoRequest(action,req){
 function view(state,session){
   const safe=copy(state),admin=session.role==='admin',mode=['own','all','counts','shared'].includes(state.settings.teacherVisibility)?state.settings.teacherVisibility:'own',ids=Array.isArray(state.settings.teacherSharedMemberIds)?state.settings.teacherSharedMemberIds:[],allowed=mode==='shared'&&ids.includes(session.memberId),visibility=admin?'all':mode==='shared'?(allowed?'shared':'own'):mode,counts=new Map(),ordinal=new Map();
   const shown=state.members.filter(m=>admin||mode==='all'||m.id===session.memberId||allowed&&ids.includes(m.id));
-  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=15;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;}
+  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=16;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;}
   safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
   safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }
-function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:15,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
+function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:16,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
 function positionsView(state,session){
   const safe=view(state,session);
-  return {kind:'positions',schemaVersion:15,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
+  return {kind:'positions',schemaVersion:16,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
 }
 function validateSharing(mode,ids,state){
   if(!['own','counts','all','shared'].includes(mode)||!Array.isArray(ids)||ids.length>1000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,100}$/.test(id)||!state.members.some(m=>m.id===id)))throw new ApiError('VALIDATION','공개 범위와 공유할 선생님 명단을 확인하세요.');

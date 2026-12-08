@@ -38,3 +38,16 @@
 .admin-page .board .slot-name-button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;text-align:left;cursor:text;padding:2px 0;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .admin-page .board .slot-name-button:focus-visible{outline:2px solid #17663e;outline-offset:2px;border-radius:3px}
 .admin-page .board .slot-header>.slot-name-input{width:0;flex:1;min-width:30px;font-size:inherit}
+/* Wider admin columns; teacher pages retain their compact dimensions. */
+@media screen{
+  .admin-page #board{--board-column-width:260px}
+  .admin-page .board .column-heading{flex-wrap:nowrap;max-width:100%;min-width:0}
+  .admin-page .board .column-head h2,.admin-page .board .slot-name-button,.admin-page .board .teacher-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal;word-break:normal}
+  .admin-page .board .column-head h2{min-width:0;max-width:100%}
+  .admin-page .board .slot-header{flex-wrap:nowrap}
+  .admin-page .board .slot-name-button{flex:1 1 auto;min-width:0}
+  .admin-page .board .slot-header-right,.admin-page .board .slot-actions{flex-wrap:nowrap;white-space:nowrap}
+  .admin-page .board .slot-header-right{gap:2px}
+  .admin-page .board .name-wrap{min-width:0;max-width:100%}
+  .admin-page .board .teacher-name{display:block;max-width:100%}
+}
