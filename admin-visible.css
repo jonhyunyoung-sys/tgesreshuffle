@@ -58,15 +58,15 @@
   .admin-page .board .column:not(.waiting) .slot-header>.role-grip{flex:0 0 auto}
   .admin-page .board .column:not(.waiting) .slot-header>.slot-name-button,.admin-page .board .column:not(.waiting) .slot-header>.slot-name-input{flex:1 1 0;width:auto;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;word-break:keep-all;overflow-wrap:anywhere;line-height:1.35}
   .admin-page .board .column:not(.waiting) .slot-header>.slot-header-right{flex:1 0 100%;width:100%;justify-content:space-between;margin-left:0}
-  .admin-page .board .slot[data-slot-color="red"]{--slot-fill:#fee2e2;--slot-edge:#dc2626}
-  .admin-page .board .slot[data-slot-color="orange"]{--slot-fill:#ffedd5;--slot-edge:#ea580c}
-  .admin-page .board .slot[data-slot-color="yellow"]{--slot-fill:#fef9c3;--slot-edge:#ca8a04}
-  .admin-page .board .slot[data-slot-color="green"]{--slot-fill:#dcfce7;--slot-edge:#16a34a}
-  .admin-page .board .slot[data-slot-color="blue"]{--slot-fill:#dbeafe;--slot-edge:#2563eb}
-  .admin-page .board .slot[data-slot-color="purple"]{--slot-fill:#f3e8ff;--slot-edge:#9333ea}
-  .admin-page .board .slot[data-slot-color="gray"]{--slot-fill:#e2e8f0;--slot-edge:#475569}
-  .admin-page .board .slot[data-slot-color]:not([data-slot-color=""]){background:var(--slot-fill);border-color:var(--slot-edge);border-left-width:6px}
-  .admin-page .board .slot[data-slot-color]:not([data-slot-color=""]) .slot-name-button{color:#111827}
+  .admin-page .board .slot[data-slot-color="red"]{--slot-fill:#fdf0f0;--slot-edge:#e5b4b4}
+  .admin-page .board .slot[data-slot-color="orange"]{--slot-fill:#fef4ea;--slot-edge:#e8c29e}
+  .admin-page .board .slot[data-slot-color="yellow"]{--slot-fill:#fdfae8;--slot-edge:#dfd098}
+  .admin-page .board .slot[data-slot-color="green"]{--slot-fill:#eef8f1;--slot-edge:#add4b8}
+  .admin-page .board .slot[data-slot-color="blue"]{--slot-fill:#eef5fc;--slot-edge:#aecae6}
+  .admin-page .board .slot[data-slot-color="purple"]{--slot-fill:#f5f0fb;--slot-edge:#cbbce0}
+  .admin-page .board .slot[data-slot-color="gray"]{--slot-fill:#f1f3f5;--slot-edge:#c4ccd4}
+  .admin-page .board .slot[data-slot-color]:not([data-slot-color=""]){background:var(--slot-fill);border-color:var(--slot-edge);border-left-width:5px}
+  .admin-page .board .slot[data-slot-color]:not([data-slot-color=""]) .slot-name-button{color:#1f2937}
   .admin-page .board .slot.over[data-slot-color]:not([data-slot-color=""]) .slot-count{color:#991b1b;font-weight:800}
 }
 .slot-color-picker{margin:14px 0 8px;padding:12px;border:1px solid #d5e0d8;border-radius:10px;background:#fbfdfb}
@@ -77,12 +77,12 @@
 .slot-color-option:has(input:checked){border-color:#1d4ed8;background:#eff6ff;box-shadow:0 0 0 1px #1d4ed8}
 .slot-color-option:has(input:focus-visible){outline:3px solid #1d4ed8;outline-offset:2px}
 .slot-color-swatch{width:14px;height:14px;border-radius:4px;border:1px solid #94a3b8;background:#fff;flex-shrink:0}
-.slot-color-swatch[data-swatch="red"]{background:#fecaca;border-color:#dc2626}
-.slot-color-swatch[data-swatch="orange"]{background:#fed7aa;border-color:#ea580c}
-.slot-color-swatch[data-swatch="yellow"]{background:#fef08a;border-color:#ca8a04}
-.slot-color-swatch[data-swatch="green"]{background:#bbf7d0;border-color:#16a34a}
-.slot-color-swatch[data-swatch="blue"]{background:#bfdbfe;border-color:#2563eb}
-.slot-color-swatch[data-swatch="purple"]{background:#e9d5ff;border-color:#9333ea}
-.slot-color-swatch[data-swatch="gray"]{background:#cbd5e1;border-color:#475569}
+.slot-color-swatch[data-swatch="red"]{background:#f7d8d8;border-color:#dba2a2}
+.slot-color-swatch[data-swatch="orange"]{background:#fae2c8;border-color:#dfb288}
+.slot-color-swatch[data-swatch="yellow"]{background:#f8efc2;border-color:#d6c47e}
+.slot-color-swatch[data-swatch="green"]{background:#d4eedb;border-color:#97c7a5}
+.slot-color-swatch[data-swatch="blue"]{background:#d5e7f8;border-color:#96bce0}
+.slot-color-swatch[data-swatch="purple"]{background:#e6daf5;border-color:#baa6d6}
+.slot-color-swatch[data-swatch="gray"]{background:#dfe4ea;border-color:#aeb8c2}
 .quick-role-color{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;font-size:13px;color:#435c4d}
 .quick-role-color select{min-height:38px;padding:6px 30px 6px 10px;border:1px solid #d6dfd8;border-radius:7px;background:#fff;font-size:14px}

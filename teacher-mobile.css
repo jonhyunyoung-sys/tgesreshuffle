@@ -46,4 +46,13 @@
   .teacher-page .teacher-board .column.office .slot-header{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding-bottom:4px}
   .teacher-page .teacher-board .column.office .slot-header>b{display:block;width:100%;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere}
   .teacher-page .teacher-board .column.office .slot-header>.slot-count{justify-self:end}
+  .teacher-page .teacher-board .slot[data-slot-color="red"]{--slot-fill:#fdf0f0;--slot-edge:#e5b4b4}
+  .teacher-page .teacher-board .slot[data-slot-color="orange"]{--slot-fill:#fef4ea;--slot-edge:#e8c29e}
+  .teacher-page .teacher-board .slot[data-slot-color="yellow"]{--slot-fill:#fdfae8;--slot-edge:#dfd098}
+  .teacher-page .teacher-board .slot[data-slot-color="green"]{--slot-fill:#eef8f1;--slot-edge:#add4b8}
+  .teacher-page .teacher-board .slot[data-slot-color="blue"]{--slot-fill:#eef5fc;--slot-edge:#aecae6}
+  .teacher-page .teacher-board .slot[data-slot-color="purple"]{--slot-fill:#f5f0fb;--slot-edge:#cbbce0}
+  .teacher-page .teacher-board .slot[data-slot-color="gray"]{--slot-fill:#f1f3f5;--slot-edge:#c4ccd4}
+  .teacher-page .teacher-board .slot[data-slot-color]:not([data-slot-color=""]):not(.my-slot):not(.drag-over){background:var(--slot-fill);border-color:var(--slot-edge);box-shadow:inset 4px 0 0 var(--slot-edge)}
+  .teacher-page .teacher-board .slot.my-slot[data-slot-color]:not([data-slot-color=""]):not(.drag-over){background:var(--slot-fill)}
 }

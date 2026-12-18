@@ -435,7 +435,7 @@ function slotContext(groupId,slotId){
 }
 function slotColorFieldHtml(selected=''){
   const notice=!isDemo&&state?.schemaVersion<17?'<p class="form-help">직급 색상을 서버에 저장하려면 최신 Code.gs(API 17)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하세요.</p>':'';
-  return `<fieldset class="slot-color-picker"><legend>강조 색상 (관리자 보드 전용)</legend><div class="slot-color-options">${CARD_COLORS.map(c=>`<label class="slot-color-option"><input type="radio" name="color" value="${c.value}" ${selected===c.value?'checked':''}><i class="slot-color-swatch" data-swatch="${c.value}" aria-hidden="true"></i><span>${c.label}</span></label>`).join('')}</div></fieldset>${notice}`;
+  return `<fieldset class="slot-color-picker"><legend>직급 강조 색상 (관리자·선생님 보드 공통)</legend><div class="slot-color-options">${CARD_COLORS.map(c=>`<label class="slot-color-option"><input type="radio" name="color" value="${c.value}" ${selected===c.value?'checked':''}><i class="slot-color-swatch" data-swatch="${c.value}" aria-hidden="true"></i><span>${c.label}</span></label>`).join('')}</div></fieldset>${notice}`;
 }
 function editSlot(groupId,slotId){
   if(!admin()||busy||!requireCards())return;
