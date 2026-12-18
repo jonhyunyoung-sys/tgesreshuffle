@@ -34,10 +34,10 @@ const teacherRequest=createTeacherTransport({apiUrl:isDemo?'':window.APP_CONFIG.
 const boardUpdates=createBoardUpdates({storage,onChange:hint=>{if(draft&&(hint.schoolId||'legacy')===scope&&hint.revision>draft.server.revision){cadence.activity();schedulePoll(200);}}});
 const schoolEntry=createSchoolEntry({invite,storage,identityKey,legacyKeys:[`jarimoeum-entry-v1-${isDemo?'demo':'live'}`,`jarimoeum-entry-v1-${isDemo?'demo':'live'}-legacy`],request:teacherRequest});
 const outboxStorage={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v),removeItem:k=>localStorage.removeItem(k)};
-let auth=null,state=null,entering=false,restoring=false,reading=false,uncertain=false,epoch=0,message='',font=110,toastTimer;
+let auth=null,state=null,entering=false,restoring=false,reading=false,uncertain=false,epoch=0,message='',font=110,toastTimer,lastFitKey='';
 try{const saved=JSON.parse(sessionStorage.getItem(sessionKey));if(saved?.session?.role==='teacher'&&(saved.session.schoolId||'legacy')===scope&&(!saved.session.expiresAt||saved.session.expiresAt>Date.now()))auth=saved;const value=Number(storage.getItem('jarimoeum-teacher-font'));if(value>=100&&value<=160)font=value;}catch(_){}
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,6500);}
-function clearAuth(){clearTimeout(statusTimer);autosave?.dispose();autosave=null;auth=null;state=null;draft=null;gestureActive=false;dragging=false;touchDrag.cancel();layers.clear();clearTimeout(pollTimer);epoch++;uncertain=false;try{sessionStorage.removeItem(sessionKey);}catch(_){}dialog.close();render();}
+function clearAuth(){clearTimeout(statusTimer);autosave?.dispose();autosave=null;auth=null;state=null;draft=null;gestureActive=false;dragging=false;lastFitKey='';touchDrag.cancel();layers.clear();clearTimeout(pollTimer);epoch++;uncertain=false;try{sessionStorage.removeItem(sessionKey);}catch(_){}dialog.close();render();}
 function installDraft(initial){
   if(initial.school?.name)$('#entry-title').textContent=initial.school.name+' · 선생님 입장';
   autosave?.dispose();const model=new TeacherLiveDraft(initial,auth.session.memberId,sendDraft);draft=model;
@@ -73,7 +73,7 @@ function updateStatus(){
 }
 function render({actor=true}={}){
   if(draft)state=draft.state;const ready=!!state&&!!auth;document.body.classList.toggle('board-ready',ready);controlMenu.update({ready,pending:!!draft?.needsSync,saving:!!autosave?.status.saving,error:!!autosave?.status.error});$('#entry').hidden=ready;$('#workspace').hidden=!ready;$('#account').hidden=!ready;$('#logout').hidden=!ready;
-  document.documentElement.style.setProperty('--font-scale',font/100);$('#board').style.setProperty('--board-column-width',`${Math.max(160,Math.round(160*font/110))}px`);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;$('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;screenFit.schedule();$('#entry-form').hidden=!inviteReady||restoring;if(!ready)return;
+  document.documentElement.style.setProperty('--font-scale',font/100);$('#board').style.setProperty('--board-column-width',`${Math.max(160,Math.round(160*font/110))}px`);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;$('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;const fitKey=`${ready}|${layout}|${font}`;if(fitKey!==lastFitKey){lastFitKey=fitKey;screenFit.schedule();}$('#entry-form').hidden=!inviteReady||restoring;if(!ready)return;
   const own=draft.own;if(!own){clearAuth();return;}$('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#title').title=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
   $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 현황은 백그라운드에서 주기적으로 갱신됩니다.':'희망 입력이 마감되었습니다.';$('#choose').disabled=!state.settings.accepting;for(const id of ['account','logout','refresh','find-me','view-button','apply'])$('#'+id).disabled=false;
   for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);if(layers.renderBackground(state,own.id,{gesture:gestureActive}))screenFit.schedule();if(actor&&!gestureActive&&layers.renderActor(state,own.id))screenFit.schedule();updateStatus();
@@ -165,8 +165,8 @@ async function init(){
   if(restoring)try{if(auth)await refresh(true);else await resumeRemembered(identity);}catch(error){clearAuth();$('#entry-form .form-error').textContent=error.message;}finally{restoring=false;$('#entry-intro').textContent='이름을 입력하고 희망 자리를 골라주세요.';render();}
 }
 window.addEventListener('offline',()=>{updateStatus();});
-window.addEventListener('online',()=>{if(autosave&&!['CONFLICT','CLOSED','AUTH','ENTRY_NOT_FOUND','SERVER_UPDATE'].includes(autosave.status.error?.code))autosave.flush({retry:true}).catch(()=>{});schedulePoll(1000);});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedulePoll(1000);});
+window.addEventListener('online',()=>{if(autosave&&!['CONFLICT','CLOSED','AUTH','ENTRY_NOT_FOUND','SERVER_UPDATE'].includes(autosave.status.error?.code))autosave.flush({retry:true}).catch(()=>{});schedulePoll(1000+Math.floor(Math.random()*2000));});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedulePoll(1000+Math.floor(Math.random()*2000));});
 window.addEventListener('pagehide',()=>{autosave?.persist();if(autosave?.draft.needsSync&&!autosave.status.blocked)autosave.flush().catch(()=>{});});
 window.addEventListener('blur',()=>{if(gestureActive){dragging=false;touchDrag.cancel();finishGesture();}});
 window.addEventListener('hashchange',()=>location.reload());
