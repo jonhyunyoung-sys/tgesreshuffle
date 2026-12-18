@@ -5,7 +5,7 @@ import {normalizeSchoolCode,newSchoolCode,teacherLink} from './school-links.mjs'
 import {qrSvg,qrPng} from './qr.mjs';
 import {createScreenFit} from './screen-fit.mjs';
 import {createDragScroll} from './drag-scroll.mjs';
-import {cardValues,cardEditPayload,inlineCardHtml} from './inline-card.mjs';
+import {CARD_COLORS,cardValues,cardEditPayload,inlineCardHtml} from './inline-card.mjs';
 import {AdminDraft} from './admin-draft.mjs';
 import {AdminDropAutosave} from './admin-drop-autosave.mjs';
 import {createAdminBoardRenderer} from './admin-board-render.mjs';
@@ -202,7 +202,7 @@ function render(){
       const over=slot.capacity!==null&&allMembers.length>slot.capacity;
       const roleGrip=editable&&(group.type==='office'||group.poolKind==='general')?`<button class="board-icon role-grip" data-role-drag="${h(slot.id)}" draggable="true" title="직책 끌어 이동 · 눌러 위치 선택" aria-label="${h(group.name+' '+slot.name)} 직책 이동">⠿</button>`:'';
       const slotActions=editable?`<span class="slot-actions"><button class="board-icon" data-add-teacher="${h(slot.id)}" title="이 자리에 선생님 추가" aria-label="${h(slot.name)} 선생님 카드 추가">+</button><button class="board-icon" data-edit-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 수정" title="반·직급 설정">설정</button><button class="board-icon remove-board" data-delete-slot="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name)} 삭제" title="카드 삭제">×</button></span>`:admin()?`<span class="slot-actions"><button class="board-icon" data-add-teacher="" aria-label="고민 중에 선생님 카드 추가" title="선생님 카드 추가">+</button></span>`:'';
-      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header">${roleGrip}${slotNameHtml(group,slot,editable)}<span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
+      return `<section class="slot ${over?'over':''}" data-slot="${h(slot.id)}" data-slot-color="${h(slot.color||'')}" aria-label="${h(group.name+' '+slot.name)}"><div class="slot-header">${roleGrip}${slotNameHtml(group,slot,editable)}<span class="slot-header-right"><span class="slot-count">${slot.capacity===null?`${allMembers.length}명`:`${allMembers.length} / ${slot.capacity}명${over?' · 초과':''}`}</span>${slotActions}</span></div>${members.length?members.map(m=>cardHtml(m,baseMembers)).join(''):`<div class="empty-slot">${search?'검색 결과 없음':group.type==='waiting'?'모두 희망을 입력했어요':'여기에 카드를 놓아주세요'}</div>`}</section>`;
     }).join('')}</article>`;
   }).join('');if(boardRenderer.render(boardHTML))screenFit.schedule();updateDropStatus();
 }
@@ -433,21 +433,24 @@ function slotContext(groupId,slotId){
   const group=groups(state.settings).find(g=>g.id===groupId),slot=group?.slots.find(s=>s.id===slotId);
   return group&&slot?{group,slot}:null;
 }
+function slotColorFieldHtml(selected=''){
+  const notice=!isDemo&&state?.schemaVersion<17?'<p class="form-help">직급 색상을 서버에 저장하려면 최신 Code.gs(API 17)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하세요.</p>':'';
+  return `<fieldset class="slot-color-picker"><legend>강조 색상 (관리자 보드 전용)</legend><div class="slot-color-options">${CARD_COLORS.map(c=>`<label class="slot-color-option"><input type="radio" name="color" value="${c.value}" ${selected===c.value?'checked':''}><i class="slot-color-swatch" data-swatch="${c.value}" aria-hidden="true"></i><span>${c.label}</span></label>`).join('')}</div></fieldset>${notice}`;
+}
 function editSlot(groupId,slotId){
   if(!admin()||busy||!requireCards())return;
   const context=slotContext(groupId,slotId);if(!context)return;
   if(context.group.poolKind==='head')return showPoolBoardEditor(findBoard(groupId).group);
-  if(context.group.poolKind)return showBoardEditor(groupId);
-  const {group,slot}=context,original=copy(state.settings),revision=state.revision;
+  const {group,slot}=context,hasCapacity=group.type==='office'||group.poolKind==='general',original=copy(state.settings),revision=state.revision;
   let capacity=slot.capacity;
-  openDialog(group.type==='grade'?'반 카드 수정':'직급 카드 수정',`<p class="form-help">${h(group.name)} · 이름을 바꿔도 기존 선생님의 배치는 유지됩니다.</p><form id="slot-edit-form"><label class="field">${group.type==='grade'?'반 이름':'직급 이름'}<input name="name" value="${h(slot.name)}" maxlength="30" required></label>${group.type==='office'?'<div class="quantity-field"><span>정원</span><div class="quantity-stepper"><button type="button" class="quantity-button" id="slot-capacity-minus" aria-label="정원 줄이기">−</button><output id="slot-capacity" aria-live="polite"></output><button type="button" class="quantity-button" id="slot-capacity-plus" aria-label="정원 늘리기">+</button></div></div>':''}${errorHtml()}<div class="dialog-actions"><button type="button" class="button" id="cancel-slot-edit">취소</button><button class="button primary">변경 저장</button></div></form>`);
-  function drawCapacity(){if(group.type!=='office')return;$('#slot-capacity').textContent=capacity;$('#slot-capacity-minus').disabled=capacity<=1;$('#slot-capacity-plus').disabled=capacity>=100;}
+  openDialog(group.type==='grade'&&!group.poolKind?'반 카드 수정':'직급 카드 수정',`<p class="form-help">${h(group.name)} · 이름을 바꿔도 기존 선생님의 배치는 유지됩니다.</p><form id="slot-edit-form"><label class="field">${group.type==='grade'&&!group.poolKind?'반 이름':'직급 이름'}<input name="name" value="${h(slot.name)}" maxlength="30" required></label>${hasCapacity?'<div class="quantity-field"><span>정원</span><div class="quantity-stepper"><button type="button" class="quantity-button" id="slot-capacity-minus" aria-label="정원 줄이기">−</button><output id="slot-capacity" aria-live="polite"></output><button type="button" class="quantity-button" id="slot-capacity-plus" aria-label="정원 늘리기">+</button></div></div>':''}${slotColorFieldHtml(slot.color||'')}${errorHtml()}<div class="dialog-actions"><button type="button" class="button" id="cancel-slot-edit">취소</button><button class="button primary">변경 저장</button></div></form>`);
+  function drawCapacity(){if(!hasCapacity)return;$('#slot-capacity').textContent=capacity;$('#slot-capacity-minus').disabled=capacity<=1;$('#slot-capacity-plus').disabled=capacity>=100;}
   drawCapacity();
   content.querySelector('#slot-capacity-minus')?.addEventListener('click',()=>{capacity=Math.max(1,capacity-1);drawCapacity();});
   content.querySelector('#slot-capacity-plus')?.addEventListener('click',()=>{capacity=Math.min(100,capacity+1);drawCapacity();});
   $('#cancel-slot-edit').addEventListener('click',closeDialog);
   $('#slot-edit-form').addEventListener('submit',async event=>{
-    event.preventDefault();let settings;try{settings=settingsWithSlot(original,groupId,slotId,{name:new FormData(event.target).get('name'),capacity});}catch(error){return formError(error);}
+    event.preventDefault();const data=new FormData(event.target);let settings;try{settings=settingsWithSlot(original,groupId,slotId,{name:data.get('name'),capacity,color:String(data.get('color')||'')});}catch(error){return formError(error);}
     if(await saveBoardSettings(settings,revision)){dialog.close();toast('카드 내용을 수정했습니다.');}
   });
 }
@@ -497,9 +500,9 @@ async function showGradePoolConversion(event){
 }
 function showPoolBoardEditor(board){
   const original=copy(state.settings),revision=state.revision,head=gradePoolKind(board)==='head';
-  openDialog(head?'학년부장 보드 수정':'학년 정원 수정',`<form id="pool-board-form"><label class="field">보드 이름<input name="name" maxlength="30" required value="${h(board.name)}"></label><label class="field">${head?'학년부장 정원 (고정)':'일반 교사 정원'}<input name="capacity" type="number" min="1" max="100" value="${head?1:board.roles[0].capacity}" ${head?'readonly':''} required></label>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-pool-board" class="button">취소</button><button class="button primary">임시 적용</button></div></form>`);
+  openDialog(head?'학년부장 보드 수정':'학년 정원 수정',`<form id="pool-board-form"><label class="field">보드 이름<input name="name" maxlength="30" required value="${h(board.name)}"></label><label class="field">${head?'학년부장 정원 (고정)':'일반 교사 정원'}<input name="capacity" type="number" min="1" max="100" value="${head?1:board.roles[0].capacity}" ${head?'readonly':''} required></label>${slotColorFieldHtml(board.roles[0]?.color||'')}${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-pool-board" class="button">취소</button><button class="button primary">임시 적용</button></div></form>`);
   $('#cancel-pool-board').onclick=closeDialog;
-  $('#pool-board-form').onsubmit=async event=>{event.preventDefault();const form=new FormData(event.target),next=copy(board);next.name=String(form.get('name')||'').trim();next.roles[0].capacity=head?1:Number(form.get('capacity'));if(!next.name||!Number.isInteger(next.roles[0].capacity)||next.roles[0].capacity<1||next.roles[0].capacity>100)return formError(new Error('이름과 정원을 확인하세요.'));try{if(await saveBoardSettings(settingsWithGroup(original,'office',board.id,next),revision)){dialog.close();focusBoard(board.id,'grade');}}catch(error){formError(error);}};
+  $('#pool-board-form').onsubmit=async event=>{event.preventDefault();const form=new FormData(event.target),next=copy(board),color=String(form.get('color')||'');next.name=String(form.get('name')||'').trim();next.roles[0].capacity=head?1:Number(form.get('capacity'));if(color)next.roles[0].color=color;else delete next.roles[0].color;if(!next.name||!Number.isInteger(next.roles[0].capacity)||next.roles[0].capacity<1||next.roles[0].capacity>100)return formError(new Error('이름과 정원을 확인하세요.'));try{if(await saveBoardSettings(settingsWithGroup(original,'office',board.id,next),revision)){dialog.close();focusBoard(board.id,'grade');}}catch(error){formError(error);}};
 }
 function showNewPoolGradeEditor(){
   if(!admin()||busy)return;const original=copy(state.settings),revision=state.revision;
@@ -538,7 +541,7 @@ function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'g
   openDialog(id?'보드 수정':'새 보드 추가',`${id?'':`<div class="login-tabs" role="group" aria-label="추가할 보드 유형"><button type="button" data-quick-type="grade">학년·반</button><button type="button" data-quick-type="office">교무실·직급</button></div>`}<form id="quick-board-form"><label class="field"><span id="quick-name-label"></span><input id="quick-board-name" maxlength="30" required></label><div id="quick-board-details"></div>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-board-edit" class="button">취소</button><button class="button primary">${id?'변경 저장':'보드 추가'}</button></div></form>`,{kicker:'보드에서 바로 관리'});
   function drawDetails(){
     const draft=drafts[type];
-    $('#quick-board-details').innerHTML=type==='grade'?`<div class="quantity-field"><span>반 수</span>${stepper(draft.classes,1,30,'classes','반 수')}</div><p class="form-help">+로 마지막 반을 추가하고 −로 마지막 반을 줄일 수 있습니다. 기존 반의 카드는 유지됩니다.</p>`:`<div class="section-title"><h3>직급과 정원</h3><button type="button" id="quick-add-role" class="button">+ 직급 추가</button></div><div class="quick-roles">${draft.roles.map((r,i)=>`<div class="quick-role"><div class="quick-role-name"><label class="field"><span class="screen-reader">${i+1}번째 직급명</span><input data-quick-role="${h(r.id)}" value="${h(r.name)}" placeholder="직급 이름" maxlength="30" required></label><button type="button" class="board-icon remove-board" data-quick-remove-role="${h(r.id)}" aria-label="${h(r.name||'새 직급')} 삭제" title="직급 삭제" ${draft.roles.length<=1?'disabled':''}>×</button></div><div class="quantity-field"><span>정원</span>${stepper(r.capacity,1,100,r.id,(r.name||'직급')+' 정원')}</div></div>`).join('')}</div><p class="form-help">교무실 근무 정원: <b>${draft.roles.reduce((sum,r)=>sum+r.capacity,0)}명</b> · 직급별 + / −로 조절하세요.</p>`;
+    $('#quick-board-details').innerHTML=type==='grade'?`<div class="quantity-field"><span>반 수</span>${stepper(draft.classes,1,30,'classes','반 수')}</div><p class="form-help">+로 마지막 반을 추가하고 −로 마지막 반을 줄일 수 있습니다. 기존 반의 카드는 유지됩니다.</p>`:`<div class="section-title"><h3>직급과 정원</h3><button type="button" id="quick-add-role" class="button">+ 직급 추가</button></div><div class="quick-roles">${draft.roles.map((r,i)=>`<div class="quick-role"><div class="quick-role-name"><label class="field"><span class="screen-reader">${i+1}번째 직급명</span><input data-quick-role="${h(r.id)}" value="${h(r.name)}" placeholder="직급 이름" maxlength="30" required></label><button type="button" class="board-icon remove-board" data-quick-remove-role="${h(r.id)}" aria-label="${h(r.name||'새 직급')} 삭제" title="직급 삭제" ${draft.roles.length<=1?'disabled':''}>×</button></div><div class="quantity-field"><span>정원</span>${stepper(r.capacity,1,100,r.id,(r.name||'직급')+' 정원')}</div><label class="quick-role-color"><span>강조 색상</span><select data-quick-role-color="${h(r.id)}">${CARD_COLORS.map(c=>`<option value="${c.value}" ${(r.color||'')===c.value?'selected':''}>${c.label}</option>`).join('')}</select></label></div>`).join('')}</div><p class="form-help">교무실 근무 정원: <b>${draft.roles.reduce((sum,r)=>sum+r.capacity,0)}명</b> · 직급별 + / −로 조절하세요.</p>`;
   }
   function drawType(){
     content.querySelectorAll('[data-quick-type]').forEach(el=>el.classList.toggle('active',el.dataset.quickType===type));
@@ -551,6 +554,7 @@ function showBoardEditor(id=null,{type:initialType=filter==='office'?'office':'g
   content.querySelectorAll('[data-quick-type]').forEach(el=>el.addEventListener('click',()=>{if(el.dataset.quickType==='grade'&&hasGradePools(original))return showNewPoolGradeEditor();type=el.dataset.quickType;drawType();$('#quick-board-name').focus();}));
   $('#cancel-board-edit').addEventListener('click',closeDialog);
   $('#quick-board-form').addEventListener('input',event=>{if(event.target.id==='quick-board-name')drafts[type].name=event.target.value;if(event.target.dataset.quickRole)drafts.office.roles.find(r=>r.id===event.target.dataset.quickRole).name=event.target.value;});
+  $('#quick-board-form').addEventListener('change',event=>{if(!event.target.dataset.quickRoleColor)return;const role=drafts.office.roles.find(r=>r.id===event.target.dataset.quickRoleColor);if(!role)return;if(event.target.value)role.color=event.target.value;else delete role.color;});
   $('#quick-board-form').addEventListener('click',event=>{
     const button=event.target.closest('button[type="button"]');if(!button||button.id==='cancel-board-edit')return;
     const draft=drafts[type];

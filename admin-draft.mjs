@@ -10,6 +10,8 @@ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function member(state,id){const m=state.members.find(m=>m.id===id);if(!m)throw new Error('선생님 카드를 찾을 수 없습니다.');return m;}
 function validate(state){
   const slots=new Set(groups(state.settings).flatMap(g=>g.slots.map(s=>s.id)));if(state.members.length>1000)throw new Error('선생님은 최대 1,000명입니다.');
+  for(const g of state.settings.grades||[])for(const s of g.classSlots||[])if(s.color&&!CARD_COLORS.some(c=>c.value===s.color))throw new Error('직급 색상을 확인하세요.');
+  for(const o of state.settings.offices||[])for(const r of o.roles||[])if(r.color&&!CARD_COLORS.some(c=>c.value===r.color))throw new Error('직급 색상을 확인하세요.');
   for(const m of state.members){if(!m.name||m.name.length>30||m.note?.length>200||m.identityNote?.length>100||m.privateNote?.length>1000||!CARD_COLORS.some(c=>c.value===(m.adminColor||'')))throw new Error('이름과 메모 길이를 확인하세요.');if(!slots.has(m.placement||''))throw new Error('선생님이 있는 자리는 먼저 카드를 옮긴 뒤 삭제하세요.');}
 }
 export function adminPatch(base,draft){

@@ -1,5 +1,16 @@
 export const copy = value => JSON.parse(JSON.stringify(value));
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const VALID_SLOT_COLORS=new Set(['','red','orange','yellow','green','blue','purple','gray']);
+function cleanSlotColor(value){
+  if(value===undefined||value===null||value==='')return '';
+  if(typeof value!=='string'||!VALID_SLOT_COLORS.has(value))throw new Error('직급 색상을 확인하세요.');
+  return value;
+}
+function normalizeSlotColors(group,slotKey){
+  if(!Array.isArray(group?.[slotKey]))return group;
+  for(const item of group[slotKey]){const color=cleanSlotColor(item.color);if(color)item.color=color;else delete item.color;}
+  return group;
+}
 // Capacity-bearing grade boards use the existing generic board/role server format.
 export function gradePoolKind(board){
   if(!board||!Array.isArray(board.roles)||!board.roles.length)return null;
@@ -21,8 +32,8 @@ export function boardOrder(settings){
 }
 export function groups(settings) {
   const boards=[
-    ...settings.grades.map(g => ({ id: g.id, name: g.name, type: 'grade', subtitle: `${g.classes}개 반 · 담임 희망`, slots: classSlots(g).map(s=>({id:`${g.id}:${s.id}`,name:s.name,capacity:1})) })),
-    ...settings.offices.map(o => {const poolKind=gradePoolKind(o);return { id: o.id, name: o.name, type: poolKind?'grade':'office', ...(poolKind?{poolKind}:{}), subtitle: `${o.roles.reduce((s,r)=>s+r.capacity,0)}명 · ${poolKind==='head'?'학년부장':poolKind?'학년 희망':'업무 희망'}`, slots: o.roles.map(r => ({id: `${o.id}:${r.id}`, name: r.name, capacity: r.capacity})) };})
+    ...settings.grades.map(g => ({ id: g.id, name: g.name, type: 'grade', subtitle: `${g.classes}개 반 · 담임 희망`, slots: classSlots(g).map(s=>({id:`${g.id}:${s.id}`,name:s.name,capacity:1,...(s.color?{color:s.color}:{})})) })),
+    ...settings.offices.map(o => {const poolKind=gradePoolKind(o);return { id: o.id, name: o.name, type: poolKind?'grade':'office', ...(poolKind?{poolKind}:{}), subtitle: `${o.roles.reduce((s,r)=>s+r.capacity,0)}명 · ${poolKind==='head'?'학년부장':poolKind?'학년 희망':'업무 희망'}`, slots: o.roles.map(r => ({id: `${o.id}:${r.id}`, name: r.name, capacity: r.capacity,...(r.color?{color:r.color}:{})})) };})
   ];
   return [{id:'waiting',name:'아직 고민 중',type:'waiting',subtitle:'희망 자리를 천천히 골라주세요',slots:[{id:'',name:'미배치',capacity:null}]},...boardOrder(settings).map(id=>boards.find(g=>g.id===id))];
 }
@@ -61,11 +72,12 @@ export function settingsWithGroup(settings,type,id,group) {
     next[key].splice(index,1);
   }else if(index>=0){
     if(group.id!==id)throw new Error('기존 보드 ID는 변경할 수 없습니다.');
-    next[key][index]=type==='grade'&&group.classSlots?resizeGrade(group,group.classes):copy(group);
+    const prepared=type==='grade'&&group.classSlots?resizeGrade(group,group.classes):copy(group);
+    next[key][index]=normalizeSlotColors(prepared,type==='grade'?'classSlots':'roles');
   }else{
     if(id!==null)throw new Error('수정할 보드를 찾을 수 없습니다. 최신 보드를 다시 불러오세요.');
     if(next[key].length>=(type==='grade'?12:20))throw new Error(type==='grade'?'학년은 최대 12개입니다.':'교무실은 최대 20개입니다.');
-    next[key].push(copy(group));
+    next[key].push(normalizeSlotColors(copy(group),type==='grade'?'classSlots':'roles'));
   }
   if(next.boardOrder)next.boardOrder=boardOrder(next);
   return next;
@@ -81,7 +93,7 @@ export function settingsWithSlot(settings,groupId,slotId,value){
   const index=list.findIndex(s=>`${groupId}:${s.id}`===slotId);
   if(index<0)throw new Error('반·직급을 찾을 수 없습니다.');
   if(value===null){if(list.length<=1)throw new Error('마지막 반·직급은 보드 전체 삭제로 지워주세요.');list.splice(index,1);}
-  else{const name=String(value.name||'').trim();if(!name||name.length>30)throw new Error('이름은 1~30자로 입력하세요.');list[index].name=name;if(office){if(!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100)throw new Error('정원은 1~100명으로 설정하세요.');if(gradePoolKind(office)==='head'&&value.capacity!==1)throw new Error('학년부장 정원은 1명입니다.');list[index].capacity=value.capacity;}}
+  else{const name=String(value.name||'').trim();if(!name||name.length>30)throw new Error('이름은 1~30자로 입력하세요.');list[index].name=name;if(Object.hasOwn(value,'color')&&value.color!==undefined){const color=cleanSlotColor(value.color);if(color)list[index].color=color;else delete list[index].color;}if(office){if(!Number.isInteger(value.capacity)||value.capacity<1||value.capacity>100)throw new Error('정원은 1~100명으로 설정하세요.');if(gradePoolKind(office)==='head'&&value.capacity!==1)throw new Error('학년부장 정원은 1명입니다.');list[index].capacity=value.capacity;}}
   if(grade){grade.classSlots=list;grade.classes=list.length;}else office.roles=list;
   return next;
 }
