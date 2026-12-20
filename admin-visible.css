@@ -86,3 +86,24 @@
 .slot-color-swatch[data-swatch="gray"]{background:#dfe4ea;border-color:#aeb8c2}
 .quick-role-color{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;font-size:13px;color:#435c4d}
 .quick-role-color select{min-height:38px;padding:6px 30px 6px 10px;border:1px solid #d6dfd8;border-radius:7px;background:#fff;font-size:14px}
+@media screen{
+  .admin-page .board .teacher-card:not(.is-name-editing){position:relative}
+  .admin-page .board .teacher-card.has-memo:not(.is-name-editing){padding-left:24px}
+  .admin-page .board .card-memo-badge{position:absolute;top:2px;left:2px;display:inline-flex;align-items:center;justify-content:center;width:19px;height:18px;padding:0;border:1px solid #f0b878;border-radius:5px;background:#fff7ed;color:#b45309;cursor:pointer;line-height:1;z-index:1;transition:background .15s,border-color .15s,color .15s}
+  .admin-page .board .card-memo-badge:hover,.admin-page .board .card-memo-badge:focus-visible{background:#ffedd5;border-color:#d97706;color:#92400e}
+}
+@media screen and (pointer:coarse){
+  .admin-page .board .teacher-card.has-memo:not(.is-name-editing){padding-left:28px}
+  .admin-page .board .card-memo-badge{width:24px;height:22px}
+}
+.memo-view-list{display:grid;gap:10px;margin:12px 0}
+.memo-view-section{padding:10px 12px;border:1px solid #d5e0d8;border-radius:8px;background:#f8faf8}
+.memo-view-section.memo-view-private{border-color:#f0c994;background:#fffbf5}
+.memo-view-section b{display:block;font-size:12px;color:#35543f;margin-bottom:4px}
+.memo-view-section.memo-view-private b{color:#9a3412}
+.memo-view-section p{margin:0;color:#1f2937;font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.duplicate-cleanup-panel{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;padding:12px 14px;border:1px solid #f0b878;border-radius:10px;background:#fff7ed}
+.duplicate-cleanup-panel h3{margin:0 0 4px;font-size:15px}
+.duplicate-cleanup-panel .form-help{margin:0}
+.dedupe-keep{display:inline-block;padding:2px 7px;border-radius:999px;background:#e6f4ea;color:#1e6b3a;font-size:12px;font-weight:700;white-space:nowrap}
+.dedupe-remove{display:inline-block;padding:2px 7px;border-radius:999px;background:#fdecec;color:#991b1b;font-size:12px;font-weight:700;white-space:nowrap}

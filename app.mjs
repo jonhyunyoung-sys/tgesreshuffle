@@ -17,6 +17,7 @@ import {createTeacherTransport as createBackgroundTransport} from './teacher-tra
 import {sharingFormHtml} from './sharing-ui.mjs';
 import {createAdminServerTestPanel} from './admin-server-test.mjs';
 import {convertGradesToPools,gradePoolPair,hasGradePools} from './grade-pools.mjs';
+import {planDuplicateCleanup} from './admin-dedupe.mjs';
 import {gradePoolKind} from './core.mjs';
 import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder} from './core.mjs';
 import {request as apiRequest,isDemo,resetDemo} from './api.mjs';
@@ -211,11 +212,15 @@ function slotNameHtml(group,slot,editable){
   if(inlineEditor?.kind==='slot'&&inlineEditor.id===slot.id)return `<input class="card-name-input slot-name-input" data-inline-name="${h(slot.id)}" data-editing-slot="${h(slot.id)}" name="name" maxlength="30" required aria-label="${h(group.name+' '+(group.type==='grade'?'반':'직급')+' 이름 수정')}" value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`;
   return `<button type="button" class="slot-name-button" title="${h(slot.name)}" data-edit-slot-name="${h(slot.id)}" data-parent-board="${h(group.id)}" aria-label="${h(group.name+' '+slot.name+' 이름 수정')}">${h(slot.name)}</button>`;
 }
+const MEMO_ICON_SVG='<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="4.2" width="15.6" height="11.6" rx="2"/><path d="M3 5.4 10 10.8 17 5.4"/></svg>';
+function hasMemberMemo(member){return !!(String(member?.note||'').trim()||String(member?.privateNote||'').trim()||String(member?.identityNote||'').trim());}
 function cardHtml(member,baseMembers){
   const editing=inlineEditor?.kind!=='slot'&&inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
+  const hasMemo=admin()&&!editing&&hasMemberMemo(member);
+  const memoButton=hasMemo?`<button type="button" class="card-memo-badge" data-view-memo="${h(member.id)}" aria-label="${h(member.displayName||member.name)} 메모 보기" title="메모 보기">${MEMO_ICON_SVG}</button>`:'';
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:'';
   const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name" title="${h(member.displayName||member.name)}">${h(member.displayName||member.name)}</span></span></span></button>`;
-  return `<article class="teacher-card ${editing?'is-name-editing':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${name}${actions}</article>`;
+  return `<article class="teacher-card ${editing?'is-name-editing':''} ${hasMemo?'has-memo':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${memoButton}${name}${actions}</article>`;
 }
 
 function showLogin(mode='enter'){
@@ -243,22 +248,17 @@ function showTeacherInvite(){
   $('#download-qr-png').onclick=async()=>{const button=$('#download-qr-png');button.disabled=true;try{downloadBlob(await qrPng(link),'image/png','선생님-입장-QR.png');}catch(error){$('#qr-error').textContent=error.message;}finally{button.disabled=false;}};
 }
 
-async function submitTeacherEntry(value,{identity=null,identityNote='',errorElement=null}={}){
+async function submitTeacherEntry(value,{identity=null,errorElement=null}={}){
   if(busy)return;
   const name=normalizeTeacherName(value);let pending,result,success=false;
   try{pending=identity||entryIdentity(name,entryStorage,entryStorageKey);}catch(error){if(errorElement)errorElement.textContent=error.message;return;}
   busy=true;setBusy(true);if(errorElement)errorElement.textContent='';
   try{
-    result=await request('teacherEntry',{name,deviceKey:pending.key,...(identityNote?{identityNote}:{} )});
-    if(!result.requiresIdentityNote){saveAuth(result,{keepDraft:!!adminDraft?.dirty});currentTeacherIdentity=pending;const own=state.members.find(m=>m.id===auth.session.memberId);rememberEntry(name,pending,own,entryStorage,entryStorageKey);success=true;dialog.close();}
+    result=await request('teacherEntry',{name,deviceKey:pending.key});
+    if(result.requiresIdentityNote)throw new Error('같은 이름 통합 입장을 위해 관리자가 최신 Code.gs(API 18)를 배포해야 합니다.');
+    saveAuth(result,{keepDraft:!!adminDraft?.dirty});currentTeacherIdentity=pending;const own=state.members.find(m=>m.id===auth.session.memberId);rememberEntry(name,pending,own,entryStorage,entryStorageKey);success=true;dialog.close();
   }catch(error){if(errorElement?.isConnected)errorElement.textContent=error.message;else toast(error.message,true);}
   finally{busy=false;setBusy(false);if(success){render();toast('이름으로 입장했습니다. 내 희망 자리를 골라주세요.');}else if(!state)$('#sync-label').textContent='관리자로 로그인해 주세요';}
-  if(result?.requiresIdentityNote)showDuplicateEntry(name,pending,result.message);
-}
-function showDuplicateEntry(name,identity,message){
-  openDialog('동명이인 확인 메모',`<p class="form-help"><b>${h(name)}</b> 선생님, ${h(message)}</p><form id="identity-entry-form"><label class="field">현재 맡은 학년·반 또는 직급<textarea name="identityNote" maxlength="100" placeholder="예: 현재 3학년 2반 담임 / 연구부장" required></textarea></label><p class="form-help">다른 기기에서 다시 접속한 경우에도 이 메모를 남겨 주세요. 기존 카드는 그대로 보존하며 관리자가 확인할 수 있습니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" class="button" id="cancel-identity-entry">취소</button><button class="button primary">메모를 남기고 입장</button></div></form>`);
-  $('#cancel-identity-entry').addEventListener('click',closeDialog);
-  $('#identity-entry-form').addEventListener('submit',event=>{event.preventDefault();const note=String(new FormData(event.target).get('identityNote')).trim();if(!note)return formError(new Error('현재 맡은 학년·반 또는 직급을 입력해 주세요.'));submitTeacherEntry(name,{identity,identityNote:note,errorElement:event.target.querySelector('.form-error')});});
 }
 async function logout(discard=false){
   if(busy)return;if((adminDraft?.dirty||inlineDirty())&&!discard)return discardWorkspace(()=>logout(true));
@@ -317,6 +317,7 @@ $('#board').addEventListener('click',event=>{
   if(event.target.closest('[data-add-teacher]'))return addTeacherCard(event.target.closest('[data-add-teacher]').dataset.addTeacher);
   if(event.target.closest('[data-add-teacher-board]')){const group=groups(state.settings).find(g=>g.id===event.target.closest('[data-add-teacher-board]').dataset.addTeacherBoard);return addTeacherCard(group?.slots[0]?.id||'');}
   if(event.target.closest('[data-delete-teacher]'))return deleteTeacher(event.target.closest('[data-delete-teacher]').dataset.deleteTeacher);
+  if(event.target.closest('[data-view-memo]'))return showMemberMemo(event.target.closest('[data-view-memo]').dataset.viewMemo);
   if(event.target.closest('[data-edit-own-card]'))return showAccount();
   const slotName=event.target.closest('[data-edit-slot-name]');if(slotName)return editSlotName(slotName.dataset.parentBoard,slotName.dataset.editSlotName);
   const slotEdit=event.target.closest('[data-edit-slot]');if(slotEdit)return editSlot(slotEdit.dataset.parentBoard,slotEdit.dataset.editSlot);
@@ -609,15 +610,72 @@ function showAdmin(tab='members'){
   content.querySelectorAll('[data-admin-tab]').forEach(el=>el.addEventListener('click',()=>showAdmin(el.dataset.adminTab)));
   if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else if(tab==='server-test')serverTestPanel.render($('#admin-panel'));else renderSnapshots();
 }
+function formatUpdatedAt(value){
+  if(!value)return '기록 없음';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'기록 없음':date.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+function memberMemoSummary(member){
+  const parts=[];
+  if(String(member?.privateNote||'').trim())parts.push('개별');
+  if(String(member?.note||'').trim())parts.push('희망');
+  if(String(member?.identityNote||'').trim())parts.push('담당');
+  return parts.length?parts.join('·'):'없음';
+}
+async function showDuplicateCleanup(event){
+  event?.stopPropagation?.();
+  if(!admin()||busy||refreshing||!commitInline())return;
+  if(adminDropSave?.pending||adminDropSave?.running){dialog.close();toast('이동 저장을 마친 뒤 중복 정리를 다시 선택해 주세요.',true);return;}
+  if(adminDraft.dirty)return toast('현재 미반영 변경을 먼저 반영하거나 취소한 뒤 정리해 주세요.',true);
+  const model=adminDraft,token=auth.token;
+  openDialog('중복 이름 확인', '<p class="form-help">최신 서버 자료를 확인하고 있습니다.</p>');
+  try{
+    const latest=await request('getState',{token,fresh:true});
+    if(auth?.token!==token||adminDraft!==model||!dialog.open)return;
+    if(model.dirty||inlineEditor||!model.receive(latest))throw new Error('현재 편집 상태가 바뀌었습니다. 다시 확인해 주세요.');
+    state=model.state;render();
+    const plan=planDuplicateCleanup(state.members),backup=copy(state),serverReady=isDemo||state.schemaVersion>=18;
+    if(!plan.removedCount){
+      openDialog('중복 이름 정리',`<p class="form-help">정리할 중복 이름이 없습니다.</p><div class="dialog-actions"><button type="button" id="close-dedupe" class="button primary">닫기</button></div>`);
+      $('#close-dedupe').onclick=closeDialog;return;
+    }
+    const rows=plan.groups.map(group=>{
+      const keep=group.keep;
+      const keepRow=`<tr><td><b>${h(group.name)}</b></td><td><span class="dedupe-keep">유지 (최신)</span></td><td>${h(slotLabel(state.settings,keep.placement))}</td><td>${h(formatUpdatedAt(keep.updatedAt||keep.firstEnteredAt||keep.createdAt))}</td><td>${h(memberMemoSummary(keep))}</td></tr>`;
+      const removeRows=group.remove.map(item=>`<tr><td>${h(group.name)}</td><td><span class="dedupe-remove">삭제 예정</span></td><td>${h(slotLabel(state.settings,item.placement))}</td><td>${h(formatUpdatedAt(item.updatedAt||item.firstEnteredAt||item.createdAt))}</td><td>${h(memberMemoSummary(item))}</td></tr>`).join('');
+      return keepRow+removeRows;
+    }).join('');
+    openDialog('중복 이름 정리 (최신 기록 유지)',`<p class="form-help">중복 이름 <b>${plan.groups.length}명</b>의 이전 카드 <b>${plan.removedCount}개</b>를 정리합니다. 가장 최신 기록 1개만 남기고, 이전 기기 접속 키는 유지 계정으로 병합합니다.</p>${serverReady?'':'<p class="admin-explainer">실행하려면 먼저 최신 Code.gs(API 18)로 교체하고 기존 웹 앱 배포를 새 버전으로 갱신한 뒤 새로고침하세요.</p>'}<p class="form-help">실행 전에 관리자 PC에 JSON 백업을 자동 다운로드하고, 서버 Google Drive에도 비공개 백업 파일과 배치안 스냅샷을 남깁니다. 백업 파일에는 관리자용 메모가 포함되므로 외부에 공유하지 마세요.</p><div class="table-wrap"><table><thead><tr><th>이름</th><th>처리</th><th>배치 위치</th><th>최근 수정</th><th>메모</th></tr></thead><tbody>${rows}</tbody></table></div>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-dedupe" class="button">취소</button><button type="button" id="confirm-deduplicate-members" class="button primary" ${serverReady?'':'disabled'}>백업 저장 · 중복 정리 실행</button></div>`,{wide:true});
+    $('#cancel-dedupe').onclick=closeDialog;
+    $('#confirm-deduplicate-members').onclick=async()=>{
+      if(!serverReady||busy||auth?.token!==token||adminDraft!==model||model.dirty||inlineEditor)return formError(new Error('자료가 바뀌었거나 서버 업데이트가 필요합니다. 다시 확인해 주세요.'));
+      const button=$('#confirm-deduplicate-members');
+      busy=true;setBusy(true);if(button)button.disabled=true;
+      try{
+        const stamp=new Date().toISOString().replace(/[:.]/g,'-');
+        downloadBlob(JSON.stringify(backup,null,2),'application/json;charset=utf-8',`교사배치_중복정리전_${stamp}.json`);
+        const updated=await request('deduplicateMembers',{token,revision:state.revision});
+        if(auth?.token!==token||adminDraft!==model)return;
+        model.replace(updated);state=model.state;dialog.close();render();showAdmin('members');
+        const info=updated.deduplication;
+        toast(info?.changed?`중복 ${info.groups}명 · 이전 카드 ${info.removed}개를 정리했습니다. (PC·Drive 백업 완료)`:'정리할 중복 이름이 없습니다.');
+      }catch(error){formError(error);if(button?.isConnected)button.disabled=false;}
+      finally{busy=false;setBusy(false);}
+    };
+  }catch(error){formError(error);toast(error.message,true);}
+}
 function renderMembers(){
   const pending=state.members.filter(m=>m.identityStatus==='pending');
+  const duplicates=planDuplicateCleanup(state.members);
   const status=m=>m.identityStatus==='pending'?'확인 대기':m.identityStatus==='confirmed'?'확인 완료':'—';
-  $('#admin-panel').innerHTML=`<p class="admin-explainer">선생님이 메인 화면에 이름을 입력하면 자동으로 등록됩니다. 명단 사전 등록과 비밀번호 전달이 필요하지 않습니다.${supportsNameEntry()?'':' 이름 입장을 시작하려면 새 서버 Code.gs로 갱신해 주세요.'}</p>
-    <section class="identity-review-panel"><h3>동명이인 확인 <span class="identity-badge ${pending.length?'pending':''}">${pending.length}명 대기</span></h3>${pending.length?`<div class="table-wrap"><table><thead><tr><th>이름</th><th>현재 맡은 학년·반 또는 직급</th><th>확인</th></tr></thead><tbody>${pending.map(m=>`<tr><td>${h(m.displayName||m.name)}</td><td class="note-cell">${h(m.identityNote)}</td><td><button class="button" data-review-identity="${h(m.id)}">확인 완료</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="form-help">확인할 메모가 없습니다. 같은 이름으로 나중에 입장한 선생님의 메모가 여기에 표시됩니다.</p>'}</section>
+  $('#admin-panel').innerHTML=`<p class="admin-explainer">같은 이름은 여러 기기에서도 같은 계정으로 이어집니다. 실제 동명이인은 관리자가 ‘김하늘A / 김하늘B’처럼 구분된 이름으로 별도 안내해 주세요.${supportsNameEntry()?'':' 이름 입장을 시작하려면 새 서버 Code.gs로 갱신해 주세요.'}</p>
+    ${duplicates.removedCount?`<section class="duplicate-cleanup-panel"><div><h3>중복 이름 정리 <span class="identity-badge pending">중복 ${duplicates.groups.length}명 · ${duplicates.removedCount}개 카드</span></h3><p class="form-help">같은 이름으로 여러 번 등록된 카드를 가장 최신 기록 1개만 남기고 정리합니다. 실행 전 PC와 비공개 Drive에 백업을 저장합니다.</p></div><button type="button" id="deduplicate-members-button" class="button primary">백업 후 중복 정리</button></section>`:''}
+    <section class="identity-review-panel"><h3>동명이인 확인 <span class="identity-badge ${pending.length?'pending':''}">${pending.length}명 대기</span></h3>${pending.length?`<div class="table-wrap"><table><thead><tr><th>이름</th><th>현재 맡은 학년·반 또는 직급</th><th>확인</th></tr></thead><tbody>${pending.map(m=>`<tr><td>${h(m.displayName||m.name)}</td><td class="note-cell">${h(m.identityNote)}</td><td><button class="button" data-review-identity="${h(m.id)}">확인 완료</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="form-help">확인할 이전 동명이인 메모가 없습니다. 앞으로는 같은 이름이 같은 계정으로 연결됩니다.</p>'}</section>
     <details class="optional-registration"><summary>명단 미리 등록하기 (선택)</summary><p class="form-help">필요한 경우에만 한 줄에 이름 한 명씩 입력하세요.</p><form id="create-members"><label class="field"><span class="screen-reader">미리 등록할 선생님 이름</span><textarea name="members" placeholder="김하늘&#10;이서연" required maxlength="10000"></textarea></label>${errorHtml()}<button class="button primary">이름 명단 등록</button></form></details>
     <div class="section-title"><h3>전체 회원 <span class="muted">${state.members.length}명</span></h3><button id="export-csv" class="button">현황 CSV</button></div><div class="table-wrap"><table><thead><tr><th>이름</th><th>현재 담당 확인 메모</th><th>확인 상태</th><th>희망 위치</th><th>희망 메모</th><th>개별 메모 · 관리자 전용</th><th>관리</th></tr></thead><tbody>${state.members.map(m=>`<tr data-admin-member="${h(m.id)}"><td>${h(m.displayName||m.name)}</td><td class="note-cell">${h(m.identityNote||'—')}</td><td>${h(status(m))}</td><td>${h(slotLabel(state.settings,m.placement))}</td><td class="note-cell">${h(m.note||'—')}</td><td class="note-cell">${h(m.privateNote||'—')}</td><td><button class="button" data-edit="${h(m.id)}">정보 수정</button></td></tr>`).join('')}</tbody></table></div>`;
   $('#create-members').insertAdjacentHTML('afterend','<section class="roster-import" aria-labelledby="roster-import-title"><div class="section-title"><h3 id="roster-import-title">엑셀로 이름 미리 등록</h3><button type="button" id="roster-template" class="button">명단 서식 다운로드</button></div><p class="form-help">이름 열만 입력하면 됩니다. 한 파일 최대 200명 · .xlsx · 5MB 이하</p><form id="roster-upload-form"><label class="field">작성한 엑셀 파일<input id="roster-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label><p id="roster-upload-error" class="form-error" role="alert"></p><div id="roster-preview"></div><button id="confirm-roster-import" class="button primary" disabled>파일을 먼저 선택하세요</button></form></section>');
   setupRosterImport();
+  content.querySelector('#deduplicate-members-button')?.addEventListener('click',showDuplicateCleanup);
   content.querySelectorAll('[data-review-identity]').forEach(button=>button.addEventListener('click',async()=>{if(await mutate('reviewIdentity',{memberId:button.dataset.reviewIdentity})){showAdmin();toast('동명이인 확인 메모를 확인 완료로 표시했습니다.');}}));
   $('#create-members').addEventListener('submit',async e=>{
     e.preventDefault();if(!requireNameEntry())return;const lines=String(new FormData(e.target).get('members')).split(/\r?\n/).map(s=>normalizeTeacherName(s)).filter(Boolean);
@@ -721,6 +779,18 @@ $('#board').addEventListener('keydown',event=>{
 $('#board').addEventListener('focusout',event=>{
   if(event.target.closest('[data-inline-name]')&&inlineEditor&&!busy&&commitInline())render();
 });
+function showMemberMemo(id){
+  if(!admin()||!state||!commitInline())return;
+  const member=state.members.find(m=>m.id===id);if(!member)return;
+  render();
+  const sections=[];
+  if(String(member.privateNote||'').trim())sections.push(`<section class="memo-view-section memo-view-private"><b>개별 메모 · 관리자만 확인</b><p>${h(member.privateNote.trim())}</p></section>`);
+  if(String(member.note||'').trim())sections.push(`<section class="memo-view-section"><b>희망 메모 · 공개 설정 적용</b><p>${h(member.note.trim())}</p></section>`);
+  if(String(member.identityNote||'').trim())sections.push(`<section class="memo-view-section"><b>현재 담당 · 동명이인 확인 (${member.identityStatus==='confirmed'?'확인 완료':'확인 대기'})</b><p>${h(member.identityNote.trim())}</p></section>`);
+  openDialog(`${member.displayName||member.name} 선생님 메모`,`<p class="form-help">현재 배치: <b>${h(slotLabel(state.settings,member.placement))}</b></p><div class="memo-view-list">${sections.join('')||'<p class="form-help">작성된 메모가 없습니다.</p>'}</div><div class="dialog-actions"><button type="button" class="button" id="edit-member-from-memo">회원정보 수정</button><button type="button" class="button primary" id="close-member-memo">닫기</button></div>`,{kicker:'선생님 메모'});
+  $('#close-member-memo').addEventListener('click',closeDialog);
+  $('#edit-member-from-memo').addEventListener('click',()=>showMemberEditor(member.id));
+}
 function showMemberEditor(id){
   if(!admin()||busy||!commitInline())return;
   const member=state.members.find(m=>m.id===id);if(!member)return;

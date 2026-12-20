@@ -76,7 +76,7 @@ function render({actor=true}={}){
   document.documentElement.style.setProperty('--font-scale',font/100);$('#board').style.setProperty('--board-column-width',`${Math.max(160,Math.round(160*font/110))}px`);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;$('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;const fitKey=`${ready}|${layout}|${font}`;if(fitKey!==lastFitKey){lastFitKey=fitKey;screenFit.schedule();}$('#entry-form').hidden=!inviteReady||restoring;if(!ready)return;
   const own=draft.own;if(!own){clearAuth();return;}$('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#title').title=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
   $('#help').textContent=state.settings.accepting?'정원이 차도 중복 신청할 수 있습니다. 현황은 백그라운드에서 주기적으로 갱신됩니다.':'희망 입력이 마감되었습니다.';$('#choose').disabled=!state.settings.accepting;for(const id of ['account','logout','refresh','find-me','view-button','apply'])$('#'+id).disabled=false;
-  for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);if(layers.renderBackground(state,own.id,{gesture:gestureActive}))screenFit.schedule();if(actor&&!gestureActive&&layers.renderActor(state,own.id))screenFit.schedule();updateStatus();
+  for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!state.settings.accepting;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!own.identityNote;if(layers.renderBackground(state,own.id,{gesture:gestureActive}))screenFit.schedule();if(actor&&!gestureActive&&layers.renderActor(state,own.id))screenFit.schedule();updateStatus();
 }
 function requireServer(result){if(!(result?.schemaVersion>=5))throw new Error('교사 전용 화면을 사용하려면 관리자가 최신 Code.gs를 적용하고 기존 배포를 새 버전으로 갱신해야 합니다.');}
 function acceptEntry(result,identity,name){
@@ -94,20 +94,16 @@ async function restoreSession(){
   try{const result=await teacherRequest('getState',{token:auth.token,...(invite?{schoolId:invite.schoolId}:{}),fresh:true});requireServer(result);installDraft(result);}
   catch(error){const identity=rememberedIdentity(storage,identityKey);if(error.code!=='UNAUTHORIZED'||!identity||identity.memberId!==auth?.session.memberId)throw error;await resumeRemembered(identity);}
 }
-async function enter(name,identity=null,note=''){
+async function enter(name,identity=null){
   if(entering||restoring||!inviteReady)return;entering=true;epoch++;let pending;const error=$('#dialog-body .form-error')||$('#entry-form .form-error');error.textContent='';
   $('#entry-form').querySelectorAll('input,button').forEach(el=>el.disabled=true);$('#dialog-body').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=true);
   try{
     if(!identity)await schoolEntry.prepareIdentity();
-    pending=identity||entryIdentity(name,storage,identityKey);const result=await teacherRequest('teacherEntry',{...invite,name:normalizeTeacherName(name),deviceKey:pending.key,...(note?{identityNote:note}:{})});
-    if(result.requiresIdentityNote){showDuplicate(name,pending,result.message);return;}
+    pending=identity||entryIdentity(name,storage,identityKey);const result=await teacherRequest('teacherEntry',{...invite,name:normalizeTeacherName(name),deviceKey:pending.key});
+    if(result.requiresIdentityNote)throw new Error('같은 이름 통합 입장을 위해 관리자가 최신 Code.gs(API 18)를 배포해야 합니다.');
     acceptEntry(result,pending,name);dialog.close();message='이름으로 입장했습니다.';render();
   }catch(cause){error.textContent=cause.message;}
   finally{entering=false;$('#entry-form').querySelectorAll('input,button').forEach(el=>el.disabled=false);$('#dialog-body').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=false);}
-}
-function showDuplicate(name,identity,text){
-  open('동명이인 확인 메모',`<p class="form-help">${h(text)}</p><p class="form-help">다른 기기에서 다시 입장한 경우도 현재 담당을 남겨 주세요. 기존 카드와 배치는 보존됩니다.</p><form id="duplicate-form"><label class="field">현재 맡은 학년·반 또는 직급<textarea name="note" maxlength="100" placeholder="예: 현재 3학년 2반 담임 / 연구부장" required></textarea></label><p class="form-error" role="alert"></p><button class="button primary full">메모를 남기고 입장</button></form>`);
-  $('#duplicate-form').onsubmit=e=>{e.preventDefault();const note=new FormData(e.target).get('note').trim();if(note)enter(name,identity,note);};
 }
 async function sendDraft(action,payload){
   const token=auth?.token,model=draft;try{return await teacherRequest(action,{...payload,token});}catch(error){if(error.code!=='UNAUTHORIZED'||!model||auth?.token!==token)throw error;const identity=identityForMember(model.own.name,model.memberId,storage,identityKey),renewed=await teacherRequest('teacherResume',{...invite,name:model.own.name,deviceKey:identity.key});if(renewed.requiresIdentityNote||renewed.session?.memberId!==model.memberId){const e=new Error('이름으로 다시 입장해 주세요. 저장 대기 내용은 이 기기에 보관했습니다.');e.code='AUTH';throw e;}auth={token:renewed.token,session:renewed.session};try{sessionStorage.setItem(sessionKey,JSON.stringify(auth));}catch(_){}return teacherRequest(action,{...payload,token:auth.token});}
@@ -161,8 +157,9 @@ window.addEventListener('beforeunload',event=>{if(draft?.needsSync||autosave?.st
 async function init(){
   if(!invite&&!isDemo){$('#entry-title').textContent='학교 전용 링크로 입장해 주세요';$('#entry-intro').textContent='학교 관리자에게 받은 교사용 링크나 QR코드를 이용하세요.';render();return;}
   // 신규 방문은 즉시 입력창, 재방문은 서버 세션 또는 저장된 본인 키로 자동 연결합니다.
-  const identity=rememberedIdentity(storage,identityKey);restoring=!!auth||!!identity;$('#entry-intro').textContent=restoring?'내 보드를 불러오고 있습니다…':'이름을 입력하고 희망 자리를 골라주세요.';render();
-  if(restoring)try{if(auth)await refresh(true);else await resumeRemembered(identity);}catch(error){clearAuth();$('#entry-form .form-error').textContent=error.message;}finally{restoring=false;$('#entry-intro').textContent='이름을 입력하고 희망 자리를 골라주세요.';render();}
+  const entryIntro='이름을 입력하고 희망 자리를 골라주세요. 같은 이름으로 다른 기기에서 입장해도 기존 기록이 이어집니다.';
+  const identity=rememberedIdentity(storage,identityKey);restoring=!!auth||!!identity;$('#entry-intro').textContent=restoring?'내 보드를 불러오고 있습니다…':entryIntro;render();
+  if(restoring)try{if(auth)await refresh(true);else await resumeRemembered(identity);}catch(error){clearAuth();$('#entry-form .form-error').textContent=error.message;}finally{restoring=false;$('#entry-intro').textContent=entryIntro;render();}
 }
 window.addEventListener('offline',()=>{updateStatus();});
 window.addEventListener('online',()=>{if(autosave&&!['CONFLICT','CLOSED','AUTH','ENTRY_NOT_FOUND','SERVER_UPDATE'].includes(autosave.status.error?.code))autosave.flush({retry:true}).catch(()=>{});schedulePoll(1000+Math.floor(Math.random()*2000));});
