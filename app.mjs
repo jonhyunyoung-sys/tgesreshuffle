@@ -278,6 +278,7 @@ function openCardContextMenu(memberId,clientX=0,clientY=0){
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="edit-detail">회원정보 수정</button>`
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="edit-name">이름 바로 수정</button>`
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="view-memo">메모 보기</button>`
+    +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="view-activity">이동 이력 보기</button>`
     +`<div class="ctx-divider"></div>`
     +`<button type="button" role="menuitemcheckbox" aria-checked="${homonym}" class="ctx-item" data-ctx-action="toggle-homonym"><span>동명이인 표시 설정</span><em class="ctx-toggle-pill ${homonym?'on':''}">${homonym?'ON':'OFF'}</em></button>`
     +`<div class="ctx-divider"></div>`
@@ -443,6 +444,7 @@ $('#card-context-menu')?.addEventListener('click',async event=>{
   if(action==='edit-detail')showMemberEditor(member.id);
   else if(action==='edit-name')editMember(member.id);
   else if(action==='view-memo')showMemberMemo(member.id);
+  else if(action==='view-activity')showAdmin('activity',{memberId:member.id});
   else if(action==='toggle-homonym')await toggleHomonymName(member.name);
   else if(action==='delete')deleteTeacher(member.id);
 });
@@ -725,12 +727,48 @@ function deleteBoard(id){
   content.querySelector('#confirm-board-delete')?.addEventListener('click',async()=>{if(await saveBoardSettings(next,revision)){dialog.close();toast('보드를 삭제했습니다.');}});
 }
 
-function showAdmin(tab='members'){
+function showAdmin(tab='members',options={}){
   if(!admin())return;
   if(tab!=='server-test')serverTestPanel.stop();
-  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='sharing'?'active':''}" data-admin-tab="sharing">교사 공개 설정</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button><button class="tab ${tab==='server-test'?'active':''}" data-admin-tab="server-test">서버 시험</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
+  openDialog('보드 관리',`<nav class="admin-tabs"><button class="tab ${tab==='members'?'active':''}" data-admin-tab="members">회원 관리</button><button class="tab ${tab==='settings'?'active':''}" data-admin-tab="settings">자리 구성</button><button class="tab ${tab==='sharing'?'active':''}" data-admin-tab="sharing">교사 공개 설정</button><button class="tab ${tab==='snapshots'?'active':''}" data-admin-tab="snapshots">저장한 배치안</button><button class="tab ${tab==='activity'?'active':''}" data-admin-tab="activity">이동 이력</button><button class="tab ${tab==='server-test'?'active':''}" data-admin-tab="server-test">서버 시험</button></nav><div class="admin-panel" id="admin-panel"></div>`,{wide:true,kicker:'관리자 전용'});
   content.querySelectorAll('[data-admin-tab]').forEach(el=>el.addEventListener('click',()=>showAdmin(el.dataset.adminTab)));
-  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else if(tab==='server-test')serverTestPanel.render($('#admin-panel'));else renderSnapshots();
+  if(tab==='members')renderMembers();else if(tab==='settings')renderSettings();else if(tab==='sharing')renderSharing();else if(tab==='activity')renderActivityLog(options.memberId||'');else if(tab==='server-test')serverTestPanel.render($('#admin-panel'));else renderSnapshots();
+}
+function renderActivityLog(initialMemberId=''){
+  const panel=$('#admin-panel'),members=[...state.members].sort((a,b)=>(a.displayName||a.name).localeCompare(b.displayName||b.name,'ko'));
+  const selectedId=members.some(m=>m.id===initialMemberId)?initialMemberId:'';
+  panel.innerHTML=`<div class="activity-toolbar"><label class="field"><span>선생님 필터</span><select id="activity-member-filter" aria-label="선생님 선택"><option value="">전체 선생님</option>${members.map(m=>`<option value="${h(m.id)}" ${m.id===selectedId?'selected':''}>${h(m.displayName||m.name)}</option>`).join('')}</select></label><button type="button" id="refresh-activity-log" class="button">새로고침</button></div><p class="form-help">실제 자리 이동, 새 기기 최초 연결, 최초 입장, 메모 저장만 최근 200건까지 보관합니다. 단순 조회와 기존 기기 재입장은 기록하지 않으며 메모 본문·기기 원문은 저장하지 않습니다.</p><div id="activity-log-body"><p class="form-help">이동 이력을 불러오는 중입니다…</p></div>`;
+  const select=$('#activity-member-filter'),refreshBtn=$('#refresh-activity-log'),body=$('#activity-log-body');
+  const labels={move:'자리 이동',device:'새 기기 연결',join:'최초 입장',memo:'메모 수정'};
+  let loadSeq=0;
+  async function load(memberId){
+    const seq=++loadSeq,token=auth?.token;if(!token)return;
+    body.innerHTML='<p class="form-help">이동 이력을 불러오는 중입니다…</p>';
+    try{
+      if(!(await ensureServerVersion(21))){
+        if(seq!==loadSeq||!body.isConnected)return;
+        body.innerHTML='<p class="admin-explainer">이동 이력을 조회하려면 최신 Code.gs(API 21)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 새로고침해 주세요.</p>';
+        return;
+      }
+      const res=await request('getActivityLog',{token,fresh:true,...(memberId?{memberId}:{})});
+      if(seq!==loadSeq||auth?.token!==token||!body.isConnected)return;
+      const items=Array.isArray(res?.items)?res.items:[];
+      if(!items.length){body.innerHTML='<p class="form-help">표시할 이동·연결 이력이 없습니다.</p>';return;}
+      const rows=items.map(item=>{
+        const type=labels[item.type]?item.type:'move';
+        const detail=type==='move'?`${slotLabel(state.settings,item.from)} → ${slotLabel(state.settings,item.to)}`:type==='device'?'다른 기기에서 같은 이름으로 입장':type==='join'?'새 카드로 입장':'희망·개별 메모 저장';
+        const actor=item.actor==='admin'?'관리자':item.device?`선생님 · 기기 ${item.device}`:'선생님';
+        return `<tr><td>${h(formatUpdatedAt(item.at))}</td><td><b>${h(item.name||'알 수 없음')}</b></td><td><span class="activity-badge activity-${h(type)}">${h(labels[type])}</span></td><td>${h(detail)}</td><td>${h(actor)}</td></tr>`;
+      }).join('');
+      body.innerHTML=`<div class="table-wrap"><table><thead><tr><th>시각</th><th>선생님</th><th>구분</th><th>내용</th><th>주체·기기</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    }catch(error){
+      if(seq!==loadSeq||!body.isConnected)return;
+      body.innerHTML=`<p class="form-error" role="alert">${h(error.message||'이동 이력을 불러오지 못했습니다.')}</p>`;
+    }
+  }
+  select?.addEventListener('change',()=>load(select.value));
+  refreshBtn?.addEventListener('click',()=>load(select?.value||''));
+  return load(selectedId);
 }
 function formatUpdatedAt(value){
   if(!value)return '기록 없음';

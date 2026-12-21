@@ -15,6 +15,25 @@ function attachDemoKey(member,hash){
 function mergeDemoKeys(target,source){
   for(const item of [...(Array.isArray(source?.entryKeyHashes)?source.entryKeyHashes:[]),source?.entryKeyHash])if(item)attachDemoKey(target,item);
 }
+function memberDeviceCount(member){
+  const seen=new Set();
+  for(const item of [...(Array.isArray(member?.entryKeyHashes)?member.entryKeyHashes:[]),member?.entryKeyHash])if(typeof item==='string'&&item)seen.add(item);
+  return seen.size;
+}
+async function demoDeviceTag(entryHash){
+  if(!entryHash)return '';
+  const digest=await demoHash(entryHash,'activity-device-tag:'+(demoSchool?.id||'legacy'));
+  return digest.replace(/[^A-Za-z0-9]/g,'').slice(0,4).toUpperCase();
+}
+function recordDemoActivity(state,entry){
+  if(!state||!entry?.type)return;
+  const row={at:entry.at||new Date().toISOString(),type:entry.type,actor:entry.actor||'teacher',memberId:entry.memberId||'',name:entry.name||''};
+  if(entry.type==='move'){row.from=entry.from||null;row.to=entry.to||null;}
+  if(entry.device)row.device=String(entry.device);
+  const log=Array.isArray(state.activityLog)?state.activityLog:[];
+  log.push(row);
+  state.activityLog=log.slice(-200);
+}
 function cleanHomonymNames(value){
   if(value===undefined||value===null)return [];
   if(!Array.isArray(value)||value.length>200)throw new ApiError('VALIDATION','동명이인 목록은 최대 200개입니다.');
@@ -67,15 +86,15 @@ async function demoRequest(action,req){
   else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!(['schoolInfo','teacherEntry','teacherResume'].includes(action)||action==='login'&&req.role==='teacher'))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
   if(routeSession?.role==='admin'){const linked=schools.find(s=>s.legacyLinked);if(demoSchool?(routeSession.adminEpoch||'')!==(demoSchool.adminEpoch||''):linked?.adminEpoch)throw new ApiError('UNAUTHORIZED','관리자 코드가 변경되었습니다. 새 코드로 다시 입장하세요.');}
   if(!routeSession&&!req.schoolId&&schools.some(s=>s.legacyLinked)&&['teacherEntry','teacherResume','login'].includes(action))throw new ApiError('SCHOOL_REQUIRED','관리자는 코드로, 교사는 학교 링크로 입장하세요.');
-  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:20,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
+  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:21,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
   const state=await protectDemoState(loadDemo());if(state._demoCredentialsChanged)storeDemo(state);
-  function issue(session){session.schoolId=demoSchool?.id||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
+  function issue(session,deviceTag=''){session.schoolId=demoSchool?.id||'';if(session.role==='teacher')session.deviceTag=deviceTag||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
   if(action==='teacherEntry'||action==='teacherResume'){
     const name=String(req.name||'').trim().normalize('NFC');if(!name||name.length>30||!/^[-_a-zA-Z0-9]{32,128}$/.test(req.deviceKey||''))throw new ApiError('ENTRY_INVALID','이름과 입장 정보를 확인하세요.');
-    const entryHash=await demoHash(req.deviceKey,'demo-entry-v2');const own=state.members.find(m=>memberHasKey(m,entryHash));
-    if(action==='teacherResume'||req.resumeOnly===true){if(!own)throw new ApiError('ENTRY_NOT_FOUND','이전 카드를 찾을 수 없습니다. 이름을 확인하고 다시 입장해 주세요.');return issue({role:'teacher',memberId:own.id});}
+    const entryHash=await demoHash(req.deviceKey,'demo-entry-v2'),tag=await demoDeviceTag(entryHash),own=state.members.find(m=>memberHasKey(m,entryHash));
+    if(action==='teacherResume'||req.resumeOnly===true){if(!own)throw new ApiError('ENTRY_NOT_FOUND','이전 카드를 찾을 수 없습니다. 이름을 확인하고 다시 입장해 주세요.');return issue({role:'teacher',memberId:own.id},tag);}
     const matches=state.members.filter(m=>String(m.name||'').trim().normalize('NFC')===name);
-    if(own&&(String(own.name||'').trim().normalize('NFC')===name||!matches.length))return issue({role:'teacher',memberId:own.id});
+    if(own&&(String(own.name||'').trim().normalize('NFC')===name||!matches.length))return issue({role:'teacher',memberId:own.id},tag);
     const now=new Date().toISOString();
     if(matches.length){
       const homonym=isHomonymName(state.settings,name);
@@ -83,7 +102,8 @@ async function demoRequest(action,req){
       if(!homonym||unclaimedSingle){
         const latest=matches.length===1?matches[0]:planDuplicateCleanup(matches).groups[0].keep;
         attachDemoKey(latest,entryHash);if(!latest.firstEnteredAt)latest.firstEnteredAt=now;
-        state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:latest.id});
+        recordDemoActivity(state,{at:now,type:'device',actor:'teacher',memberId:latest.id,name:latest.name,device:tag});
+        state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:latest.id},tag);
       }
       const identityNote=String(req.identityNote||'').trim();
       if(!identityNote)return {requiresIdentityNote:true,name,message:'같은 이름의 선생님이 이미 있습니다. 동명이인 구분을 위해 현재 맡고 계신 학년·반 또는 직급을 메모해 주세요. 관리자가 확인할 수 있습니다.'};
@@ -91,12 +111,16 @@ async function demoRequest(action,req){
       if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
       if(identityNote.length>100)throw new ApiError('ENTRY_INVALID','확인 메모는 100자 이내로 입력하세요.');
       const dup={id:crypto.randomUUID(),name,placement:null,note:'',identityNote,identityStatus:'pending',createdAt:now,updatedAt:now,firstEnteredAt:now};
-      attachDemoKey(dup,entryHash);state.members.push(dup);state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:dup.id});
+      attachDemoKey(dup,entryHash);state.members.push(dup);
+      recordDemoActivity(state,{at:now,type:'join',actor:'teacher',memberId:dup.id,name:dup.name,device:tag});
+      state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:dup.id},tag);
     }
     if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
     if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
     const member={id:crypto.randomUUID(),name,placement:null,note:'',identityNote:'',identityStatus:'none',createdAt:now,updatedAt:now,firstEnteredAt:now};
-    attachDemoKey(member,entryHash);state.members.push(member);state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:member.id});
+    attachDemoKey(member,entryHash);state.members.push(member);
+    recordDemoActivity(state,{at:now,type:'join',actor:'teacher',memberId:member.id,name:member.name,device:tag});
+    state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:member.id},tag);
   }
   if(action==='login'){
     if(demoSchool&&req.role==='admin')throw new ApiError('FORBIDDEN','학교 관리자는 입장 코드로 인증하세요.');
@@ -128,6 +152,13 @@ async function demoRequest(action,req){
     localStorage.setItem('jarimoeum-demo-schools',JSON.stringify(schools.map(item=>item.id===updated.id?updated:item)));sessions.set(req.token,updatedSession);sessionStorage.setItem('jarimoeum-demo-auth-'+req.token,JSON.stringify({token:req.token,session:updatedSession}));return {changed:true};
   }
   if(action==='getState'){const same=req.knownViewRevision===undefined||req.knownViewRevision===(state.viewRevision||0);return {...(req.knownRevision===state.revision&&same?{unchanged:true,revision:state.revision}:req.compact===true&&req.knownViewRevision===(state.viewRevision||0)?(admin?adminPositionsView(state):positionsView(state,session)):view(state,session)),pollAfterMs:1500};}
+  if(action==='getActivityLog'){
+    if(!admin)throw new ApiError('FORBIDDEN','관리자만 이동 이력을 확인할 수 있습니다.');
+    const filterId=typeof req.memberId==='string'&&req.memberId.trim()?req.memberId.trim():'';
+    const rawLog=Array.isArray(state.activityLog)?state.activityLog:[];
+    const items=(filterId?rawLog.filter(item=>item&&item.memberId===filterId):rawLog).slice().reverse();
+    return {schemaVersion:21,revision:state.revision,items};
+  }
   if(action==='deduplicateMembers'){
     if(!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
     if(req.revision!==state.revision)throw new ApiError('CONFLICT','다른 창에서 먼저 수정했습니다. 새로고침 후 다시 시도하세요.');
@@ -147,7 +178,7 @@ async function demoRequest(action,req){
     state.revision++;state.viewRevision=state.revision;state.updatedAt=new Date().toISOString();storeDemo(state);
     return view(state,session);
   }
-  if(action==='adminSync'){if(!admin)throw new ApiError('FORBIDDEN','관리자만 반영할 수 있습니다.');const updated=applyAdminTransaction(state,req.patch,req.batchId);if(updated.revision!==state.revision)storeDemo(updated);return req.compact===true&&req.knownViewRevision===(updated.viewRevision||0)?adminPositionsView(updated):view(updated,session);}
+  if(action==='adminSync'){if(!admin)throw new ApiError('FORBIDDEN','관리자만 반영할 수 있습니다.');const updated=applyAdminTransaction(state,req.patch,req.batchId);if(updated.revision!==state.revision){const beforeMap=new Map(state.members.map(m=>[m.id,m.placement||null]));for(const m of updated.members){if(beforeMap.has(m.id)&&beforeMap.get(m.id)!==(m.placement||null))recordDemoActivity(updated,{at:updated.updatedAt,type:'move',actor:'admin',memberId:m.id,name:m.name,from:beforeMap.get(m.id),to:m.placement||null});}storeDemo(updated);}return req.compact===true&&req.knownViewRevision===(updated.viewRevision||0)?adminPositionsView(updated):view(updated,session);}
   if(action==='saveSharing'&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
   if(action==='teacherSync'){
     if(admin)throw new ApiError('FORBIDDEN','교사 계정으로 입장해 주세요.');
@@ -166,8 +197,20 @@ async function demoRequest(action,req){
       if(actual!==desired&&actual!==previous)throw new ApiError('CONFLICT','본인 자료가 다른 화면에서 변경되었습니다. 임시 변경은 유지했습니다.');
       next[key]=desired;if(actual!==desired)changed=true;
     }
-    if(changed){if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');for(const key of Object.keys(next)){if(key==='identityNote'&&m[key]!==next[key])m.identityStatus=next[key]?'pending':'none';m[key]=next[key];}m.updatedAt=new Date().toISOString();state.revision++;state.updatedAt=m.updatedAt;storeDemo(state);}
-    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
+    if(changed){
+      if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
+      const prevPlacement=m.placement||null;let memoChanged=false;
+      for(const key of Object.keys(next)){
+        if(key==='identityNote'&&m[key]!==next[key])m.identityStatus=next[key]?'pending':'none';
+        if(key!=='placement'&&(m[key]||'')!==next[key])memoChanged=true;
+        m[key]=next[key];
+      }
+      m.updatedAt=new Date().toISOString();state.revision++;state.updatedAt=m.updatedAt;
+      if(prevPlacement!==(m.placement||null))recordDemoActivity(state,{at:m.updatedAt,type:'move',actor:'teacher',memberId:m.id,name:m.name,from:prevPlacement,to:m.placement||null,device:session.deviceTag||''});
+      if(memoChanged)recordDemoActivity(state,{at:m.updatedAt,type:'memo',actor:'teacher',memberId:m.id,name:m.name,device:session.deviceTag||''});
+      storeDemo(state);
+    }
+    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:21,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
     return req.compact===true&&req.knownViewRevision===beforeView?positionsView(state,session):view(state,session);
   }
   if(!['move','updateProfile'].includes(action)&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
@@ -177,7 +220,10 @@ async function demoRequest(action,req){
   if(action==='move'){
     if(!admin&&(req.memberId!==session.memberId||!isInputOpen(state.settings)))throw new ApiError('FORBIDDEN','이 카드를 이동할 수 없습니다.');
     if(!admin&&Object.hasOwn(req,'expectedPlacement')&&(member(req.memberId).placement||null)!==(req.expectedPlacement||null))throw new ApiError('CONFLICT','본인의 카드가 다른 화면에서 이동되었습니다. 최신 위치를 확인하세요.');
-    slot(req.placement);member(req.memberId).placement=req.placement||null;
+    slot(req.placement);
+    const target=member(req.memberId),prevMovePlacement=target.placement||null;
+    target.placement=req.placement||null;
+    if(prevMovePlacement!==target.placement)recordDemoActivity(state,{at:new Date().toISOString(),type:'move',actor:admin?'admin':'teacher',memberId:target.id,name:target.name,from:prevMovePlacement,to:target.placement,device:admin?'':(session.deviceTag||'')});
   }else if(action==='updateProfile'){
     if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
     const m=member(session.memberId);m.note=String(req.note||'').trim().slice(0,200);
@@ -192,7 +238,10 @@ async function demoRequest(action,req){
     member(req.memberId).name=req.name;if(req.pin)await setDemoPin(member(req.memberId),req.pin);
     if(req.note!==undefined)member(req.memberId).note=String(req.note).trim().slice(0,200);
     if(req.placement!==undefined){if(!admin&&Object.hasOwn(req,'expectedPlacement')&&(member(req.memberId).placement||null)!==(req.expectedPlacement||null))throw new ApiError('CONFLICT','본인의 카드가 다른 화면에서 이동되었습니다. 최신 위치를 확인하세요.');
-    slot(req.placement);member(req.memberId).placement=req.placement||null;}
+    slot(req.placement);
+    const target=member(req.memberId),prevMovePlacement=target.placement||null;
+    target.placement=req.placement||null;
+    if(prevMovePlacement!==target.placement)recordDemoActivity(state,{at:new Date().toISOString(),type:'move',actor:admin?'admin':'teacher',memberId:target.id,name:target.name,from:prevMovePlacement,to:target.placement,device:admin?'':(session.deviceTag||'')});}
     if(req.identityNote!==undefined&&member(req.memberId).identityNote!==String(req.identityNote).trim()){member(req.memberId).identityNote=String(req.identityNote).trim().slice(0,100);member(req.memberId).identityStatus=req.identityNote?'pending':'none';}
     if(req.identityReviewed!==undefined){const m=member(req.memberId);m.identityStatus=m.identityNote?(req.identityReviewed?'confirmed':'pending'):'none';if(req.identityReviewed&&m.identityNote)m.identityReviewedAt=new Date().toISOString();}
   }else if(action==='reviewIdentity'){
@@ -211,7 +260,7 @@ async function demoRequest(action,req){
     nextSettings.homonymNames=cleanHomonymNames(nextSettings.homonymNames);
     state.settings=nextSettings;
   }else if(action==='moveBatch'){
-    for(const move of req.moves){slot(move.placement);member(move.id).placement=move.placement||null;}
+    for(const move of req.moves){slot(move.placement);const target=member(move.id),prev=target.placement||null;target.placement=move.placement||null;if(prev!==target.placement)recordDemoActivity(state,{at:new Date().toISOString(),type:'move',actor:admin?'admin':'teacher',memberId:target.id,name:target.name,from:prev,to:target.placement,device:admin?'':(session.deviceTag||'')});}
   }else if(action==='saveSnapshot'){
     state.snapshots.unshift({id:crypto.randomUUID(),name:req.name,createdAt:new Date().toISOString(),placements:state.members.map(m=>({id:m.id,placement:m.placement}))});state.snapshots=state.snapshots.slice(0,10);
   }else throw new ApiError('VALIDATION','지원하지 않는 요청입니다.');
@@ -221,15 +270,15 @@ async function demoRequest(action,req){
 function view(state,session){
   const safe=copy(state),admin=session.role==='admin',mode=['own','all','counts','shared'].includes(state.settings.teacherVisibility)?state.settings.teacherVisibility:'own',ids=Array.isArray(state.settings.teacherSharedMemberIds)?state.settings.teacherSharedMemberIds:[],allowed=mode==='shared'&&ids.includes(session.memberId),visibility=admin?'all':mode==='shared'?(allowed?'shared':'own'):mode,counts=new Map(),ordinal=new Map();
   const shown=state.members.filter(m=>admin||mode==='all'||m.id===session.memberId||allowed&&ids.includes(m.id));
-  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=20;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;delete safe.settings.homonymNames;}
+  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=21;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;delete safe.activityLog;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;delete safe.settings.homonymNames;}
   safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
-  safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;delete m.entryKeyHashes;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
+  safe.members.forEach(m=>{const deviceCount=memberDeviceCount(m);delete m.demoEntryKey;delete m.entryKeyHash;delete m.entryKeyHashes;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(admin||m.id===session.memberId)m.deviceCount=deviceCount;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }
-function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
+function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:21,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
 function positionsView(state,session){
   const safe=view(state,session);
-  return {kind:'positions',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
+  return {kind:'positions',schemaVersion:21,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
 }
 function validateSharing(mode,ids,state){
   if(!['own','counts','all','shared'].includes(mode)||!Array.isArray(ids)||ids.length>1000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,100}$/.test(id)||!state.members.some(m=>m.id===id)))throw new ApiError('VALIDATION','공개 범위와 공유할 선생님 명단을 확인하세요.');

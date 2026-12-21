@@ -71,6 +71,16 @@ function updateStatus(){
   $('#save-confirm').textContent=error?'다시 저장 시도':'지금 저장·최신자료 받기';$('#conflict-review').hidden=!error||!['CONFLICT','CLOSED','VALIDATION'].includes(error.code);$('#saved-position').textContent='마지막 저장 위치: '+ownPlacementLabel(draft.server,draft.memberId);
   $('#refresh-list').setAttribute('aria-busy',String(reading||!!status.reading));$('#refresh-list').disabled=reading;if(previousQuick!==$('#quick-status').textContent)screenFit.schedule();
 }
+function formatOwnMeta(own){
+  const parts=[];
+  if(own?.updatedAt){
+    const date=new Date(own.updatedAt);
+    if(!Number.isNaN(date.getTime()))parts.push('마지막 수정 '+date.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}));
+  }
+  const deviceCount=Number(own?.deviceCount)||0;
+  if(deviceCount>0)parts.push(`연결 기기 ${deviceCount}대`);
+  return parts.join(' · ');
+}
 function render({actor=true}={}){
   if(draft)state=draft.state;const ready=!!state&&!!auth;document.body.classList.toggle('board-ready',ready);controlMenu.update({ready,pending:!!draft?.needsSync,saving:!!autosave?.status.saving,error:!!autosave?.status.error});$('#entry').hidden=ready;$('#workspace').hidden=!ready;$('#account').hidden=!ready;$('#logout').hidden=!ready;
   document.documentElement.style.setProperty('--font-scale',font/100);$('#board').style.setProperty('--board-column-width',`${Math.max(160,Math.round(160*font/110))}px`);$('#font-down').disabled=font<=100;$('#font-up').disabled=font>=160;$('#board').dataset.layout=ready?layout:'fit';$('#teacher-layout').value=layout;const fitKey=`${ready}|${layout}|${font}`;if(fitKey!==lastFitKey){lastFitKey=fitKey;screenFit.schedule();}$('#entry-form').hidden=!inviteReady||restoring;if(!ready)return;
@@ -91,7 +101,7 @@ function render({actor=true}={}){
   else{bannerEl.hidden=true;bannerEl.textContent='';bannerEl.classList.remove('locked');}
   const nextBannerSig=`${noticeEl.hidden}|${noticeBody.textContent}|${bannerEl.hidden}|${bannerEl.textContent}`;
   if(prevBannerSig!==nextBannerSig)screenFit.schedule();
-  $('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#title').title=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
+  $('#title').textContent=`${state.settings.year} ${state.settings.title}`;$('#title').title=`${state.settings.year} ${state.settings.title}`;$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);const metaEl=$('#my-meta');if(metaEl)metaEl.textContent=formatOwnMeta(draft.saved||own);$('#visibility').textContent=visibilityLabels[state.visibility]||visibilityLabels.own;
   $('#help').textContent=openInput?'정원이 차도 중복 신청할 수 있습니다. 현황은 백그라운드에서 주기적으로 갱신됩니다.':lock.reason==='expired'?'입력 기한이 마감되었습니다.':'희망 입력이 잠겼습니다.';$('#choose').disabled=!openInput;for(const id of ['account','logout','refresh','find-me','view-button','apply'])$('#'+id).disabled=false;
   for(const [selector,key] of [['#private-memo','privateNote'],['#public-memo','note'],['#identity-memo','identityNote']]){const field=$(selector);field.disabled=!openInput;if(document.activeElement!==field)field.value=own[key]||'';}$('#identity-field').hidden=!(own.identityNote||own.sameNameCount>1);if(layers.renderBackground(state,own.id,{gesture:gestureActive}))screenFit.schedule();if(actor&&!gestureActive&&layers.renderActor(state,own.id))screenFit.schedule();updateStatus();
 }
@@ -132,7 +142,7 @@ async function sendDraft(action,payload){
 async function refresh(quiet=false){
   if(!auth||reading||dragging||touchDrag.active)return;reading=true;updateStatus();try{if(!draft)await restoreSession();else await autosave.refresh();message='목록을 새로고침했습니다.';if(!quiet)toast(message);queueRender();}catch(error){if(!draft){clearAuth();$('#entry-form .form-error').textContent=error.message;}else{message=error.message;toast(error.message,true);updateStatus();}}finally{reading=false;if(draft)updateStatus();}
 }
-function renderActorOnly(){if(!draft)return;state=draft.state;const own=draft.own;if(!layers.hasDock(own.placement)){render();return;}$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);if(layers.renderActor(state,own.id))screenFit.schedule();updateStatus();}
+function renderActorOnly(){if(!draft)return;state=draft.state;const own=draft.own;if(!layers.hasDock(own.placement)){render();return;}$('#my-name').textContent=own.displayName||own.name;$('#my-position').textContent=ownPlacementLabel(state,own.id);const metaEl=$('#my-meta');if(metaEl)metaEl.textContent=formatOwnMeta(draft.saved||own);if(layers.renderActor(state,own.id))screenFit.schedule();updateStatus();}
 function move(placement){if(!draft||!isInputOpen(draft.state.settings))return;if(!groups(draft.state.settings).some(group=>group.slots.some(slot=>slot.id===(placement||'')))){toast('자리 구성이 바뀌었습니다. 최신 보드에서 다시 선택해 주세요.');return;}if(draft.move(placement)){epoch++;dialog.close();changed(0);renderActorOnly();autosave?.flush().catch(()=>{});}}
 async function apply(){
   if(!autosave)return;try{await autosave.drain({retry:true,force:true});await autosave.refresh();toast('자동 저장 완료 · 최신자료를 확인했습니다.');queueRender();}catch(error){toast(error.message,true);updateStatus();}

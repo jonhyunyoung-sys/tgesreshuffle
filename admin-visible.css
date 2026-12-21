@@ -139,3 +139,10 @@
 .ctx-color-dot[data-swatch="gray"]{background:#dfe4ea;border-color:#aeb8c2}
 .homonym-toggle-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 14px;padding:10px 12px;border:1px solid #fcd34d;border-radius:9px;background:#fffbeb}
 .homonym-toggle-box .form-help{margin:4px 0 0;font-size:12px}
+.activity-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 8px}
+.activity-toolbar .field{margin:0;min-width:220px;flex:1;max-width:340px}
+.activity-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:#eef2f6;color:#334155}
+.activity-badge.activity-move{background:#eef5fc;color:#1e40af}
+.activity-badge.activity-device{background:#f1f5f9;color:#334155}
+.activity-badge.activity-join{background:#e6f4ea;color:#1e6b3a}
+.activity-badge.activity-memo{background:#f5f0fb;color:#5b21b6}
