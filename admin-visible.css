@@ -115,7 +115,7 @@
 .deadline-presets{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
 .deadline-presets .button{min-height:34px;padding:4px 10px;font-size:12px}
 .notice-counter{margin:2px 0 10px;font-size:12px;color:#52685b;text-align:right}
-.card-homonym-tag{display:inline-flex;align-items:center;flex-shrink:0;margin-left:4px;padding:0 4px;border-radius:4px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:10px;font-weight:700;line-height:1.4;vertical-align:middle}
+.admin-page .board .teacher-card:not(.is-editing) .card-homonym-tag,.card-homonym-tag{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;margin-left:4px;padding:1px 6px;border-radius:999px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:10.5px;font-weight:700;line-height:1.35;white-space:nowrap}
 .card-context-menu{position:fixed;z-index:200;min-width:210px;max-width:260px;padding:6px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;box-shadow:0 10px 28px #0f172a2e,0 2px 6px #0f172a14}
 .ctx-head{padding:6px 9px 7px;border-bottom:1px solid #e2e8f0;margin-bottom:4px}
 .ctx-head b{display:block;font-size:13px;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

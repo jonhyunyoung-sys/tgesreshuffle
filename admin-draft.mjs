@@ -59,6 +59,7 @@ export class AdminDraft{
         if(Object.hasOwn(updated.settings||{},key))target.settings[key]=updated.settings[key];
         else delete target.settings[key];
       }
+      if(Number(updated.schemaVersion)>0)target.schemaVersion=Math.max(Number(target.schemaVersion)||0,Number(updated.schemaVersion));
     }
     this._patchCache=null;
     if(!this.receive(updated)){this.latest=copy(updated);this.base.revision=updated.revision;this.state.revision=updated.revision;this.base.updatedAt=updated.updatedAt;this.state.updatedAt=updated.updatedAt;}

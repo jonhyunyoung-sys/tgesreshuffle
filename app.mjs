@@ -235,15 +235,29 @@ function closeCardContextMenu(){
   if(!menu)return;
   menu.hidden=true;menu.innerHTML='';menu.dataset.memberId='';
 }
+async function ensureServerVersion(minVersion){
+  if(isDemo||(Number(state?.schemaVersion)||0)>=minVersion)return true;
+  const token=auth?.token,model=adminDraft;if(!token||!model)return false;
+  const latest=await request('getState',{token,fresh:true});
+  if(auth?.token!==token||adminDraft!==model)return false;
+  const version=Number(latest?.schemaVersion)||0;
+  if(version>0){
+    for(const target of [model.base,model.state,model.latest]){if(target)target.schemaVersion=Math.max(Number(target.schemaVersion)||0,version);}
+    if(state)state.schemaVersion=Math.max(Number(state.schemaVersion)||0,version);
+  }
+  if(!model.dirty&&latest?.revision>model.latest.revision&&model.receive(latest))state=model.state;
+  return version>=minVersion;
+}
 async function toggleHomonymName(name){
   if(!admin()||busy||!state)return false;
   const key=normalizeTeacherName(name);if(!key)return false;
-  if(!isDemo&&state.schemaVersion<20){toast('동명이인 표시 설정을 사용하려면 최신 Code.gs(API 20)로 서버를 갱신해 주세요.',true);return false;}
-  const current=Array.isArray(state.settings.homonymNames)?state.settings.homonymNames:[];
-  const exists=current.some(item=>normalizeTeacherName(item)===key);
-  const nextNames=exists?current.filter(item=>normalizeTeacherName(item)!==key):[...current,key];
   const token=auth.token,model=adminDraft;busy=true;setBusy(true);
   try{
+    if(!(await ensureServerVersion(20))){toast('동명이인 표시 설정을 사용하려면 최신 Code.gs(API 20)로 서버를 갱신해 주세요.',true);return false;}
+    if(auth?.token!==token||adminDraft!==model)return false;
+    const current=Array.isArray(state.settings.homonymNames)?state.settings.homonymNames:[];
+    const exists=current.some(item=>normalizeTeacherName(item)===key);
+    const nextNames=exists?current.filter(item=>normalizeTeacherName(item)!==key):[...current,key];
     const updated=await request('saveBoardControls',{token,homonymNames:nextNames});
     if(auth?.token!==token||adminDraft!==model)return false;
     model.applyBoardControls(updated);state=model.state;boardUpdates.publish(updated);adminCadence.activity();
@@ -284,10 +298,10 @@ function cardHtml(member,baseMembers){
   const editing=inlineEditor?.kind!=='slot'&&inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
   const hasMemo=admin()&&!editing&&hasMemberMemo(member),homonym=admin()&&!editing&&isHomonymName(member.name);
   const memoButton=hasMemo?`<button type="button" class="card-memo-badge" data-view-memo="${h(member.id)}" aria-label="${h(member.displayName||member.name)} 메모 보기" title="메모 보기">${MEMO_ICON_SVG}</button>`:'';
-  const homonymBadge=homonym?`<span class="card-homonym-tag" title="동명이인 표시 설정 ON">동명</span>`:'';
+  const homonymBadge=homonym?`<span class="card-homonym-tag" title="동명이인 표시 설정 ON · 우클릭으로 해제">동명이인</span>`:'';
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:'';
-  const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name" title="${h(member.displayName||member.name)}">${h(member.displayName||member.name)}</span>${homonymBadge}</span></span></button>`;
-  return `<article class="teacher-card ${editing?'is-name-editing':''} ${hasMemo?'has-memo':''} ${homonym?'is-homonym':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-homonym="${homonym?'true':''}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${memoButton}${name}${actions}</article>`;
+  const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name" title="${h(member.displayName||member.name)}">${h(member.displayName||member.name)}</span></span></span></button>`;
+  return `<article class="teacher-card ${editing?'is-name-editing':''} ${hasMemo?'has-memo':''} ${homonym?'is-homonym':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-homonym="${homonym?'true':''}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${memoButton}${name}${homonymBadge}${actions}</article>`;
 }
 
 function showLogin(mode='enter'){
@@ -932,8 +946,9 @@ function renderSharing(){
 
 function supportsBoardControls(){return isDemo||state?.schemaVersion>=19;}
 function formatPresetLocal(date){return toDatetimeLocalValue(date.toISOString());}
-function showLockSchedule(){
+async function showLockSchedule(){
   if(!admin()||busy||!state||!commitInline())return;
+  if(!supportsBoardControls()){busy=true;setBusy(true);try{await ensureServerVersion(19);}catch(_){}finally{busy=false;setBusy(false);}if(!admin()||!state)return;}
   const lock=inputLockStatus(state.settings),ready=supportsBoardControls();
   const statusText=lock.reason==='manual'?'현재 상태: 수동 잠금 중 (선생님 입력 차단)':lock.reason==='expired'?`현재 상태: 기한 마감 (${formatDeadline(lock.until)})`:lock.reason==='scheduled'?`현재 상태: 입력 허용 · 기한 ${formatDeadline(lock.until)}까지`:'현재 상태: 입력 허용 (기한 없음)';
   openDialog('잠금·기한 설정',`<p class="form-help"><b>${h(statusText)}</b></p>${ready?'':'<p class="admin-explainer">즉시 저장하려면 최신 Code.gs(API 19)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 새로고침하세요.</p>'}<form id="lock-schedule-form"><fieldset class="slot-color-picker"><legend>입력 잠금 상태</legend><label class="checkbox-field"><input type="radio" name="accepting" value="open" ${state.settings.accepting!==false?'checked':''}>선생님 입력 허용 (기한 내 자동 운영)</label><label class="checkbox-field"><input type="radio" name="accepting" value="locked" ${state.settings.accepting===false?'checked':''}>지금 바로 잠금 (선생님은 조회만 가능)</label></fieldset><label class="field">입력 마감 기한 (선택)<input id="lock-deadline-input" name="acceptingUntil" type="datetime-local" value="${h(toDatetimeLocalValue(state.settings.acceptingUntil||''))}"></label><div class="deadline-presets"><button type="button" class="button" data-deadline-preset="1h">+1시간</button><button type="button" class="button" data-deadline-preset="today18">오늘 18:00</button><button type="button" class="button" data-deadline-preset="tomorrow18">내일 18:00</button><button type="button" class="button" data-deadline-preset="clear">기한 해제</button></div><p class="form-help">설정한 기한이 지나면 서버와 선생님 보드가 자동으로 입력을 잠급니다. 관리자는 잠금·기한과 관계없이 계속 수정할 수 있습니다. 저장은 즉시 서버에 반영되며 미반영 보드 편집은 그대로 유지됩니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-lock-schedule" class="button">취소</button><button class="button primary" ${ready?'':'disabled'}>즉시 저장</button></div></form>`,{kicker:'입력 제어'});
@@ -963,8 +978,9 @@ function showLockSchedule(){
     }catch(error){formError(error);}finally{busy=false;setBusy(false);render();}
   };
 }
-function showNoticeEditor(){
+async function showNoticeEditor(){
   if(!admin()||busy||!state||!commitInline())return;
+  if(!supportsBoardControls()){busy=true;setBusy(true);try{await ensureServerVersion(19);}catch(_){}finally{busy=false;setBusy(false);}if(!admin()||!state)return;}
   const ready=supportsBoardControls(),initial=String(state.settings.notice||'');
   openDialog('선생님 공지사항',`<p class="form-help">저장한 공지사항은 선생님 보드 상단에 바로 표시됩니다. 내용을 비우고 저장하면 공지가 숨겨집니다.</p>${ready?'':'<p class="admin-explainer">즉시 저장하려면 최신 Code.gs(API 19)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 새로고침하세요.</p>'}<form id="notice-form"><label class="field">공지 내용 (최대 1,000자)<textarea id="notice-input" name="notice" maxlength="1000" rows="5" placeholder="예: 12월 26일(금) 오후 6시까지 희망 자리를 입력해 주세요. 동명이인은 이름 뒤에 A/B를 붙여 입장해 주세요.">${h(initial)}</textarea></label><p id="notice-counter" class="notice-counter">${initial.length} / 1,000자</p><p class="form-help">공지사항 저장은 즉시 서버에 반영되며, 미반영 보드 편집은 그대로 유지됩니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" id="clear-notice" class="button" ${ready?'':'disabled'}>공지 지우기</button><button type="button" id="cancel-notice" class="button">취소</button><button class="button primary" ${ready?'':'disabled'}>즉시 저장</button></div></form>`,{kicker:'공지 관리'});
   const input=$('#notice-input'),counter=$('#notice-counter');
