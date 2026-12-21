@@ -104,3 +104,41 @@ export function reorderBoard(settings,movingId,targetId,after=false){
   ids.splice(ids.indexOf(movingId),1);ids.splice(ids.indexOf(targetId)+(after?1:0),0,movingId);next.boardOrder=ids;
   return next;
 }
+export function inputLockStatus(settings,now=Date.now()){
+  if(settings?.accepting===false)return {open:false,reason:'manual',until:''};
+  const raw=typeof settings?.acceptingUntil==='string'?settings.acceptingUntil.trim():'';
+  if(raw){
+    const ms=Date.parse(raw);
+    if(Number.isFinite(ms)){
+      if(now>=ms)return {open:false,reason:'expired',until:raw};
+      return {open:true,reason:'scheduled',until:raw};
+    }
+  }
+  return {open:true,reason:'open',until:''};
+}
+export function isInputOpen(settings,now=Date.now()){return inputLockStatus(settings,now).open;}
+export function formatDeadline(iso,now=new Date()){
+  if(!iso||typeof iso!=='string')return '';
+  const date=new Date(iso);
+  if(Number.isNaN(date.getTime()))return '';
+  const options={month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hour12:false};
+  if(date.getFullYear()!==now.getFullYear())options.year='numeric';
+  return date.toLocaleString('ko-KR',options);
+}
+export function toDatetimeLocalValue(iso){
+  if(!iso||typeof iso!=='string')return '';
+  const date=new Date(iso);
+  if(Number.isNaN(date.getTime()))return '';
+  const pad=n=>String(n).padStart(2,'0');
+  return `${date.getFullYear()}-${pad(date.getMonth()+1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+export function fromDatetimeLocalValue(value){
+  const text=String(value??'').trim();
+  if(!text)return '';
+  const match=text.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if(!match)throw new Error('마감 기한 날짜와 시간을 올바르게 입력하세요.');
+  const [,y,m,d,hh,mm]=match.map(Number);
+  const date=new Date(y,m-1,d,hh,mm,0,0);
+  if(Number.isNaN(date.getTime())||date.getFullYear()!==y||date.getMonth()!==m-1||date.getDate()!==d||y<2000||y>2200)throw new Error('마감 기한 날짜와 시간을 올바르게 입력하세요.');
+  return date.toISOString();
+}

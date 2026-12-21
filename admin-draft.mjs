@@ -49,6 +49,21 @@ function mergeRemote(base,local,latest){
 export class AdminDraft{
   constructor(state,send){this.send=send;this.pending=false;this.replace(state);}
   replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this._historyBase=new WeakMap();this.batchId=null;this._patchCache=null;}
+  applyBoardControls(updated){
+    if(!this.dirty){this.replace(updated);return true;}
+    const keys=['accepting','acceptingUntil','notice'];
+    const targets=[this.base,this.state,this.latest,...this.history.map(item=>this._historyBase.get(item)).filter(Boolean)];
+    for(const target of targets){
+      if(!target?.settings)continue;
+      for(const key of keys){
+        if(Object.hasOwn(updated.settings||{},key))target.settings[key]=updated.settings[key];
+        else delete target.settings[key];
+      }
+    }
+    this._patchCache=null;
+    if(!this.receive(updated)){this.latest=copy(updated);this.base.revision=updated.revision;this.state.revision=updated.revision;this.base.updatedAt=updated.updatedAt;this.state.updatedAt=updated.updatedAt;}
+    return true;
+  }
   receive(latest){
     latest=expandAdminPositions(this.latest,latest);
     if(this.pending||this.batchId)return false;if(latest.revision<=this.latest.revision)return true;

@@ -19,7 +19,7 @@ import {createAdminServerTestPanel} from './admin-server-test.mjs';
 import {convertGradesToPools,gradePoolPair,hasGradePools} from './grade-pools.mjs';
 import {planDuplicateCleanup} from './admin-dedupe.mjs';
 import {gradePoolKind} from './core.mjs';
-import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder} from './core.mjs';
+import {copy,escapeHtml as h,groups,slotLabel,metrics,simulationChanges,csvCell,settingsWithGroup,membersInRemovedSlots,classSlots,resizeGrade,settingsWithSlot,reorderBoard,boardOrder,inputLockStatus,isInputOpen,formatDeadline,toDatetimeLocalValue,fromDatetimeLocalValue} from './core.mjs';
 import {request as apiRequest,isDemo,resetDemo} from './api.mjs';
 import {rosterTemplate,readXlsx,XLSX_MIME} from './xlsx.mjs';
 import {validateRoster} from './roster.mjs';
@@ -33,7 +33,7 @@ const boardRenderer=createAdminBoardRenderer($('#board'));
 const sessionKey=`jarimoeum-admin-session-v2-${isDemo?'demo':'live'}`;
 let auth=null,state=null,adminDraft=null,busy=false,filter='all',search='',toastTimer;
 let boardDrag=null,inlineEditor=null;
-let adminPollTimer=0,adminPollRunning=false,adminIncoming=null,cardDragging=false,adminLiveMessage='',adminCheckedAt=0,adminDropSave=null;const adminCadence=new LiveCadence();
+let adminPollTimer=0,adminDeadlineTimer=0,adminPollRunning=false,adminIncoming=null,cardDragging=false,adminLiveMessage='',adminCheckedAt=0,adminDropSave=null;const adminCadence=new LiveCadence();
 const screenFit=createScreenFit($('#board'),$('#board-viewport'),$('#screen-fit-status')),dragScroll=createDragScroll($('#board'));
 const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:screenFit.schedule,storageKey:'jarimoeum-zoom-admin'});
 createAdminWheel($('#board-viewport'));
@@ -61,7 +61,7 @@ const serverTestPanel=createAdminServerTestPanel({request,isDemo,getContext:()=>
 try{auth=JSON.parse(sessionStorage.getItem(sessionKey));if(auth?.session?.role!=='admin')auth=null;}catch(_){}
 const admin=()=>auth?.session.role==='admin';
 const visible=()=>state;
-const canMove=m=>!!m&&!!auth&&(admin()||m.id===auth.session.memberId&&state?.settings.accepting)&&!busy;
+const canMove=m=>!!m&&!!auth&&(admin()||m.id===auth.session.memberId&&isInputOpen(state?.settings))&&!busy;
 const uid=prefix=>prefix+'_'+crypto.randomUUID();
 const dropRetryable=error=>!error?.code||['NETWORK','BUSY','RATE_LIMIT','SERVER'].includes(error.code);
 
@@ -84,7 +84,7 @@ function requireCards(){
   $('#close-server-notice').addEventListener('click',closeDialog);return false;
 }
 function saveAuth(result,{keepDraft=false}={}){auth={token:result.token,session:result.session};sessionStorage.setItem(sessionKey,JSON.stringify(auth));if(!keepDraft||!adminDraft)adminDraft=new AdminDraft(result.state,(action,payload)=>request(action,{...payload,token:auth.token}));if(keepDraft){adminDraft.base.school=result.state.school;adminDraft.state.school=result.state.school;adminDraft.latest.school=result.state.school;}state=adminDraft.state;if(adminDropSave?.model!==adminDraft)installDropAutosave();adminIncoming=null;adminLiveMessage='자동 갱신 대기';adminCadence.activity();scheduleAdminPoll(500);}
-function clearAuth(){adminDropSave?.dispose();adminDropSave=null;clearTimeout(adminPollTimer);adminIncoming=null;adminLiveMessage='';auth=null;state=null;adminDraft=null;inlineEditor=null;currentTeacherIdentity=null;sessionStorage.removeItem(sessionKey);}
+function clearAuth(){adminDropSave?.dispose();adminDropSave=null;clearTimeout(adminPollTimer);clearTimeout(adminDeadlineTimer);adminDeadlineTimer=0;adminIncoming=null;adminLiveMessage='';auth=null;state=null;adminDraft=null;inlineEditor=null;currentTeacherIdentity=null;sessionStorage.removeItem(sessionKey);}
 function supportsNameEntry(){return isDemo||state?.schemaVersion>=3;}
 function requireNameEntry(){if(supportsNameEntry())return true;openDialog('이름 입장 기능 업데이트 필요','<p class="form-help">새 Code.gs를 Apps Script에 적용하고 기존 배포를 새 버전으로 갱신해 주세요. 갱신 후에는 교사가 이름만 입력하면 자동 등록·입장할 수 있습니다.</p><button class="button primary full" id="close-name-update">확인</button>');$('#close-name-update').addEventListener('click',closeDialog);return false;}
 
@@ -170,14 +170,20 @@ function render(){
   document.body.classList.toggle('board-ready',!!state);
   $('#quick-status').textContent=state?`${state.members.length}명 · ${busy?'서버와 통신 중…':adminDraft?.dirty||inlineDirty()?'미반영 변경 있음 · 상단 반영을 눌러 저장':'관리자 임시 편집'}`:'';$('#quick-status').dataset.status=adminDraft?.dirty||inlineDirty()?'pending':'saved';
   $('#board-reference').hidden=!state||!admin()||!state.settings.referenceNotes;$('#board-reference-text').textContent=state&&admin()?state.settings.referenceNotes||'':'';
+  const noticeText=state&&admin()?String(state.settings.notice||'').trim():'';
+  $('#admin-notice-banner').hidden=!noticeText;$('#admin-notice-text').textContent=noticeText;
   applyViewSettings();
   $('#demo-banner').hidden=!isDemo;$('#mode-label').textContent=auth?(state?.school?state.school.name+' · 관리자':'관리자 모드'):'학교 관리자 입장';
   $('#account-button').textContent=auth?(admin()?'관리자':state?.members.find(m=>m.id===auth.session.memberId)?.name||'내 계정'):'로그인';
   $('#invite-teachers-button').hidden=!admin()||!state;$('#invite-teachers-button').disabled=busy;$('#invite-teachers-button').textContent=state?.school?'교사 링크·QR':'학교 코드 연결';$('#admin-button').hidden=!admin()||!state;$('#edit-members-button').hidden=!admin()||!state;$('#edit-members-button').disabled=busy;$('#simulate-button').hidden=true;
+  $('#lock-schedule-button').hidden=!admin()||!state;$('#lock-schedule-button').disabled=busy;
+  $('#notice-button').hidden=!admin()||!state;$('#notice-button').disabled=busy;
+  $('#notice-button').textContent=noticeText?'공지사항 · 게시 중':'공지사항';
   $('#add-board-button').hidden=!admin()||!state;$('#add-teacher-button').hidden=!admin()||!state;
   $('#admin-button').disabled=busy;$('#simulation-bar').hidden=!admin()||!state;
   if(adminDraft){const changes=adminDraft.summary;$('#simulation-description').textContent=`추가 ${changes.created} · 수정 ${changes.updated} · 삭제 ${changes.removed}${changes.settings?' · 설정 변경':''}${changes.snapshots?' · 배치안 변경':''} — 드롭 이동은 자동 저장 · 나머지는 반영으로 저장`;$('#undo-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.history.length||inlineDirty());$('#reset-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.dirty||inlineDirty());$('#apply-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.dirty||inlineDirty());}
   if(!state){
+    clearTimeout(adminDeadlineTimer);adminDeadlineTimer=0;
     ['total','placed','waiting','conflict'].forEach(key=>{$(`#${key}-count`).innerHTML='—<small>'+ (key==='conflict'?'곳':'명')+'</small>';});
     $('#board-title').textContent='교사 희망 배치 보드';$('#accepting-label').textContent='입장 후 확인';$('#sync-label').textContent='관리자로 로그인해 주세요';
     $('#board').innerHTML='<div class="welcome-panel"><h2>관리자 전용 보드</h2><p>전체 카드와 보드 설정을 관리합니다.</p><button class="button primary" data-admin-login>학교 코드로 입장</button><p><a href="./">선생님 페이지로 이동</a></p></div>';
@@ -189,7 +195,13 @@ function render(){
   document.title=`${state.settings.title} · 자리모음`;
   $('#board-title').textContent=`${state.settings.year} ${state.settings.title}`;
   Object.entries(counts).forEach(([key,n])=>{$(`#${key==='total'?'total':key==='conflicts'?'conflict':key==='placed'?'placed':'waiting'}-count`).innerHTML=`${n}<small>${key==='conflicts'?'곳':'명'}</small>`;});
-  $('#accepting-label').textContent=state.settings.accepting?'희망 입력 중':'희망 입력 마감';$('#accepting-label').classList.toggle('closed',!state.settings.accepting);
+  const lock=inputLockStatus(state.settings);
+  clearTimeout(adminDeadlineTimer);adminDeadlineTimer=0;
+  if(lock.open&&lock.until){const remain=Date.parse(lock.until)-Date.now();if(remain>0){adminDeadlineTimer=setTimeout(()=>render(),Math.min(remain,2147483000));adminDeadlineTimer?.unref?.();}}
+  $('#accepting-label').textContent=lock.reason==='manual'?'입력 잠금':lock.reason==='expired'?'기한 마감 (잠금)':lock.reason==='scheduled'?`입력 중 · ~${formatDeadline(lock.until)}`:'희망 입력 중';
+  $('#accepting-label').classList.toggle('closed',!lock.open);
+  $('#lock-schedule-button').textContent=lock.open?(lock.until?'잠금·기한 설정됨':'잠금·기한'):'잠금 해제·기한';
+  $('#lock-schedule-button').classList.toggle('is-locked',!lock.open);
   $('#sync-label').textContent=`${adminLiveMessage||'자동 갱신 대기'} · ${new Date(adminCheckedAt||state.updatedAt).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})}`;
   $('#interaction-help').textContent='카드·보드 드래그 이동은 즉시 자동 저장합니다. 나머지 편집은 상단 반영 버튼으로 저장하세요.';
   const allGroups=groups(data.settings).filter(g=>g.type==='waiting'||filter==='all'||g.type===filter);
@@ -819,11 +831,70 @@ function renderSharing(){
   });update();
 }
 
+function supportsBoardControls(){return isDemo||state?.schemaVersion>=19;}
+function formatPresetLocal(date){return toDatetimeLocalValue(date.toISOString());}
+function showLockSchedule(){
+  if(!admin()||busy||!state||!commitInline())return;
+  const lock=inputLockStatus(state.settings),ready=supportsBoardControls();
+  const statusText=lock.reason==='manual'?'현재 상태: 수동 잠금 중 (선생님 입력 차단)':lock.reason==='expired'?`현재 상태: 기한 마감 (${formatDeadline(lock.until)})`:lock.reason==='scheduled'?`현재 상태: 입력 허용 · 기한 ${formatDeadline(lock.until)}까지`:'현재 상태: 입력 허용 (기한 없음)';
+  openDialog('잠금·기한 설정',`<p class="form-help"><b>${h(statusText)}</b></p>${ready?'':'<p class="admin-explainer">즉시 저장하려면 최신 Code.gs(API 19)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 새로고침하세요.</p>'}<form id="lock-schedule-form"><fieldset class="slot-color-picker"><legend>입력 잠금 상태</legend><label class="checkbox-field"><input type="radio" name="accepting" value="open" ${state.settings.accepting!==false?'checked':''}>선생님 입력 허용 (기한 내 자동 운영)</label><label class="checkbox-field"><input type="radio" name="accepting" value="locked" ${state.settings.accepting===false?'checked':''}>지금 바로 잠금 (선생님은 조회만 가능)</label></fieldset><label class="field">입력 마감 기한 (선택)<input id="lock-deadline-input" name="acceptingUntil" type="datetime-local" value="${h(toDatetimeLocalValue(state.settings.acceptingUntil||''))}"></label><div class="deadline-presets"><button type="button" class="button" data-deadline-preset="1h">+1시간</button><button type="button" class="button" data-deadline-preset="today18">오늘 18:00</button><button type="button" class="button" data-deadline-preset="tomorrow18">내일 18:00</button><button type="button" class="button" data-deadline-preset="clear">기한 해제</button></div><p class="form-help">설정한 기한이 지나면 서버와 선생님 보드가 자동으로 입력을 잠급니다. 관리자는 잠금·기한과 관계없이 계속 수정할 수 있습니다. 저장은 즉시 서버에 반영되며 미반영 보드 편집은 그대로 유지됩니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" id="cancel-lock-schedule" class="button">취소</button><button class="button primary" ${ready?'':'disabled'}>즉시 저장</button></div></form>`,{kicker:'입력 제어'});
+  $('#cancel-lock-schedule').onclick=closeDialog;
+  content.querySelectorAll('[data-deadline-preset]').forEach(btn=>btn.addEventListener('click',()=>{
+    const input=$('#lock-deadline-input'),now=new Date(),preset=btn.dataset.deadlinePreset;
+    if(preset==='clear'){input.value='';return;}
+    const target=new Date(now);
+    if(preset==='1h'){target.setHours(target.getHours()+1,target.getMinutes(),0,0);}
+    else if(preset==='today18'){target.setHours(18,0,0,0);}
+    else if(preset==='tomorrow18'){target.setDate(target.getDate()+1);target.setHours(18,0,0,0);}
+    input.value=formatPresetLocal(target);
+  }));
+  $('#lock-schedule-form').onsubmit=async event=>{
+    event.preventDefault();if(!ready||busy)return;
+    const data=new FormData(event.target),accepting=data.get('accepting')!=='locked';
+    let acceptingUntil='';
+    try{acceptingUntil=fromDatetimeLocalValue(data.get('acceptingUntil'));}catch(error){return formError(error);}
+    if(accepting&&acceptingUntil&&Date.parse(acceptingUntil)<=Date.now())return formError(new Error('입력 허용 상태에서는 미래의 마감 기한을 설정하거나 기한을 해제해 주세요.'));
+    const token=auth.token,model=adminDraft;busy=true;setBusy(true);
+    try{
+      const updated=await request('saveBoardControls',{token,accepting,acceptingUntil});
+      if(auth?.token!==token||adminDraft!==model)return;
+      model.applyBoardControls(updated);state=model.state;boardUpdates.publish(updated);adminCadence.activity();
+      dialog.close();render();
+      toast(!accepting?'선생님 입력을 즉시 잠갔습니다.':acceptingUntil?`입력 기한을 ${formatDeadline(acceptingUntil)}까지로 저장했습니다.`:'입력 잠금과 기한을 해제했습니다.');
+    }catch(error){formError(error);}finally{busy=false;setBusy(false);render();}
+  };
+}
+function showNoticeEditor(){
+  if(!admin()||busy||!state||!commitInline())return;
+  const ready=supportsBoardControls(),initial=String(state.settings.notice||'');
+  openDialog('선생님 공지사항',`<p class="form-help">저장한 공지사항은 선생님 보드 상단에 바로 표시됩니다. 내용을 비우고 저장하면 공지가 숨겨집니다.</p>${ready?'':'<p class="admin-explainer">즉시 저장하려면 최신 Code.gs(API 19)로 교체한 뒤 기존 웹 앱 배포를 새 버전으로 갱신하고 새로고침하세요.</p>'}<form id="notice-form"><label class="field">공지 내용 (최대 1,000자)<textarea id="notice-input" name="notice" maxlength="1000" rows="5" placeholder="예: 12월 26일(금) 오후 6시까지 희망 자리를 입력해 주세요. 동명이인은 이름 뒤에 A/B를 붙여 입장해 주세요.">${h(initial)}</textarea></label><p id="notice-counter" class="notice-counter">${initial.length} / 1,000자</p><p class="form-help">공지사항 저장은 즉시 서버에 반영되며, 미반영 보드 편집은 그대로 유지됩니다.</p>${errorHtml()}<div class="dialog-actions"><button type="button" id="clear-notice" class="button" ${ready?'':'disabled'}>공지 지우기</button><button type="button" id="cancel-notice" class="button">취소</button><button class="button primary" ${ready?'':'disabled'}>즉시 저장</button></div></form>`,{kicker:'공지 관리'});
+  const input=$('#notice-input'),counter=$('#notice-counter');
+  const updateCount=()=>{if(counter&&input)counter.textContent=`${input.value.length} / 1,000자`;};
+  input?.addEventListener('input',updateCount);
+  $('#cancel-notice').onclick=closeDialog;
+  async function saveNotice(noticeText){
+    if(!ready||busy)return;
+    const trimmed=String(noticeText||'').trim();
+    if(trimmed.length>1000)return formError(new Error('공지사항은 1,000자 이내로 입력하세요.'));
+    const token=auth.token,model=adminDraft;busy=true;setBusy(true);
+    try{
+      const updated=await request('saveBoardControls',{token,notice:trimmed});
+      if(auth?.token!==token||adminDraft!==model)return;
+      model.applyBoardControls(updated);state=model.state;boardUpdates.publish(updated);adminCadence.activity();
+      dialog.close();render();
+      toast(trimmed?'공지사항을 저장했습니다. 선생님 보드 상단에 표시됩니다.':'공지사항을 숨겼습니다.');
+    }catch(error){formError(error);}finally{busy=false;setBusy(false);render();}
+  }
+  $('#clear-notice').onclick=()=>saveNotice('');
+  $('#notice-form').onsubmit=event=>{event.preventDefault();return saveNotice(new FormData(event.target).get('notice'));};
+}
 function renderSettings(){
   const draft=copy(state.settings),revision=state.revision;
-  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 선생님이 있는 반·직급은 카드를 미배치로 옮긴 뒤 삭제하세요.</p><p class="admin-explainer">교사 보드의 공개 범위와 공유할 선생님은 <button type="button" class="text-button" id="open-sharing-settings">교사 공개 설정</button>에서 관리합니다.</p><div class="section-title"><h3>${hasGradePools(draft)?'학년별 정원':'학년별 반 수'}</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">${hasGradePools(draft)?'학년과 부장 정원은 아래 각 보드에서 수정합니다.':'학년명 / 반 수'}</p>${draft.grades.length?'<button type="button" id="convert-grade-pools" class="button">학년별 정원 + 부장 1명으로 전환</button>':''}<div id="grade-rows"></div><div class="section-title"><h3>${hasGradePools(draft)?'학년·학년부장·교무실 정원':'교무실'} <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">${hasGradePools(draft)?'학년에도 직급별 이름과 정원을 추가할 수 있습니다. 학년부장은 별도 1명으로 고정합니다.':'교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.'}</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 임시 적용</button></div></form>`;
+  $('#admin-panel').innerHTML=`<form id="settings-form"><div class="inline-fields"><label class="field">보드 이름<input id="setting-title" maxlength="60" required value="${h(draft.title)}"></label><label class="field" style="max-width:150px">학년도<input id="setting-year" type="number" min="2000" max="2200" required value="${draft.year}"></label></div><label class="checkbox-field"><input id="setting-accepting" type="checkbox" ${draft.accepting?'checked':''}>선생님 희망 입력 허용</label><p class="admin-explainer">체크를 해제하면 교사의 신규 입장·카드 이동·메모 수정을 마감합니다. 관리자는 계속 배치를 수정할 수 있습니다. 즉시 잠금·마감 기한과 공지사항은 <button type="button" class="text-button" id="open-lock-schedule">잠금·기한 설정</button> · <button type="button" class="text-button" id="open-notice-editor">공지사항 작성</button>에서 바로 저장할 수 있습니다.</p><p class="admin-explainer">교사 보드의 공개 범위와 공유할 선생님은 <button type="button" class="text-button" id="open-sharing-settings">교사 공개 설정</button>에서 관리합니다.</p><div class="section-title"><h3>${hasGradePools(draft)?'학년별 정원':'학년별 반 수'}</h3><button type="button" class="button" id="add-grade">학년 추가</button></div><p class="row-labels">${hasGradePools(draft)?'학년과 부장 정원은 아래 각 보드에서 수정합니다.':'학년명 / 반 수'}</p>${draft.grades.length?'<button type="button" id="convert-grade-pools" class="button">학년별 정원 + 부장 1명으로 전환</button>':''}<div id="grade-rows"></div><div class="section-title"><h3>${hasGradePools(draft)?'학년·학년부장·교무실 정원':'교무실'} <span id="office-total"></span></h3><button type="button" class="button" id="add-office">교무실 추가</button></div><p class="form-help">${hasGradePools(draft)?'학년에도 직급별 이름과 정원을 추가할 수 있습니다. 학년부장은 별도 1명으로 고정합니다.':'교무실을 추가하고, 직급별 정원을 설정하세요. 정원의 합이 교무실 근무 인원입니다.'}</p><div id="office-rows"></div>${errorHtml()}<div class="dialog-actions"><button class="button primary">자리 구성 임시 적용</button></div></form>`;
   content.querySelector('#convert-grade-pools')?.addEventListener('click',showGradePoolConversion);
   $('#open-sharing-settings').addEventListener('click',event=>{event.stopPropagation();showAdmin('sharing');});
+  content.querySelector('#open-lock-schedule')?.addEventListener('click',event=>{event.stopPropagation();showLockSchedule();});
+  content.querySelector('#open-notice-editor')?.addEventListener('click',event=>{event.stopPropagation();showNoticeEditor();});
   function drawRows(){
     $('#grade-rows').innerHTML=draft.grades.map((g,i)=>`<div class="grade-row"><input aria-label="${i+1}번째 학년명" data-grade-name="${i}" value="${h(g.name)}" maxlength="20" required><input aria-label="${h(g.name)} 반 수" data-grade-count="${i}" type="number" min="1" max="30" value="${g.classes}" required><button type="button" class="icon-button" data-remove-grade="${i}" aria-label="${h(g.name)} 삭제">×</button></div>`).join('');
     $('#office-total').textContent=`${draft.offices.length}개`;
@@ -862,6 +933,9 @@ function renderSnapshots(){
 }
 
 $('#invite-teachers-button').addEventListener('click',showTeacherInvite);
+$('#lock-schedule-button').addEventListener('click',showLockSchedule);
+$('#notice-button').addEventListener('click',showNoticeEditor);
+$('#edit-notice-inline').addEventListener('click',showNoticeEditor);
 $('#admin-button').addEventListener('click',()=>{if(commitInline()){render();showAdmin('settings');}});
 $('#edit-members-button').addEventListener('click',()=>{if(commitInline()){render();showAdmin('members');}});
 $('#add-teacher-button').addEventListener('click',()=>addTeacherCard(''));

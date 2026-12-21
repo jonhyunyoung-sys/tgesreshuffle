@@ -107,3 +107,11 @@
 .duplicate-cleanup-panel .form-help{margin:0}
 .dedupe-keep{display:inline-block;padding:2px 7px;border-radius:999px;background:#e6f4ea;color:#1e6b3a;font-size:12px;font-weight:700;white-space:nowrap}
 .dedupe-remove{display:inline-block;padding:2px 7px;border-radius:999px;background:#fdecec;color:#991b1b;font-size:12px;font-weight:700;white-space:nowrap}
+.admin-notice-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:10px 0;padding:10px 14px;border:1px solid #93c5fd;border-left:5px solid #2563eb;border-radius:10px;background:#eff6ff}
+.admin-notice-main{display:flex;align-items:flex-start;gap:10px;min-width:0;flex:1}
+.notice-pill{flex:0 0 auto;display:inline-block;padding:2px 8px;border-radius:999px;background:#2563eb;color:#fff;font-size:12px;font-weight:700;white-space:nowrap}
+#admin-notice-text{margin:0;color:#1e3a8a;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
+.admin-tools .button.is-locked{background:#fef2f2;border-color:#fca5a5;color:#991b1b;font-weight:700}
+.deadline-presets{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 10px}
+.deadline-presets .button{min-height:34px;padding:4px 10px;font-size:12px}
+.notice-counter{margin:2px 0 10px;font-size:12px;color:#52685b;text-align:right}

@@ -1,5 +1,6 @@
 import {TeacherDraft} from './teacher-draft.mjs';
 import {optimisticPlacement} from './teacher-board.mjs';
+import {isInputOpen} from './core.mjs';
 export const LIVE_FIELDS=['placement','note','identityNote','privateNote'];
 const value=(m,key)=>key==='placement'?(m[key]||null):(m[key]||'');
 const values=m=>Object.fromEntries(LIVE_FIELDS.map(key=>[key,value(m,key)]));
@@ -9,14 +10,14 @@ export class TeacherLiveDraft extends TeacherDraft{
   constructor(state,id,send){super(state,id,send);this.background=structuredClone(state);this.versions=Object.fromEntries(LIVE_FIELDS.map(k=>[k,0]));this.history=[];this.attempt=null;}
   get needsSync(){return this.dirty||!!this.attempt;}
   change(changes,record=true){
-    if(!this.state.settings.accepting)return false;const keys=LIVE_FIELDS.filter(k=>Object.hasOwn(changes,k)&&value(this.own,k)!==changes[k]);if(!keys.length)return false;
+    if(!isInputOpen(this.state.settings))return false;const keys=LIVE_FIELDS.filter(k=>Object.hasOwn(changes,k)&&value(this.own,k)!==changes[k]);if(!keys.length)return false;
     if(keys.some(k=>!valid(k,changes[k])))throw new Error('입력 내용을 확인하세요.');
     if(record){const before=Object.fromEntries(keys.map(k=>[k,value(this.own,k)])),after=Object.fromEntries(keys.map(k=>[k,changes[k]])),last=this.history.at(-1),now=Date.now();if(keys.length===1&&keys[0]!=='placement'&&last?.keys.join()===keys.join()&&now-last.at<1500){last.after=after;last.at=now;}else this.history.push({keys,before,after,at:now});this.history=this.history.slice(-20);}
     for(const key of keys){this.versions[key]++;if(key==='placement')this.state=optimisticPlacement(this.state,this.memberId,changes[key]);else this.own[key]=changes[key];}return true;
   }
   move(placement){return this.change({placement:placement||null});}
   edit(changes){return this.change(Object.fromEntries(Object.entries(changes).filter(([k])=>LIVE_FIELDS.includes(k)&&k!=='placement')));}
-  undo(){const item=this.history.at(-1);if(!item||!this.state.settings.accepting)return false;if(item.keys.some(k=>!same(k,value(this.own,k),item.after[k])))throw new Error('다른 화면에서 바뀐 내용이 있어 되돌릴 수 없습니다. 최신 내용을 확인하세요.');this.history.pop();return this.change(item.before,false);}
+  undo(){const item=this.history.at(-1);if(!item||!isInputOpen(this.state.settings))return false;if(item.keys.some(k=>!same(k,value(this.own,k),item.after[k])))throw new Error('다른 화면에서 바뀐 내용이 있어 되돌릴 수 없습니다. 최신 내용을 확인하세요.');this.history.pop();return this.change(item.before,false);}
   merge(result,versions,{readBase=null}={}){
     const current=values(this.own),keep=LIVE_FIELDS.filter(k=>this.versions[k]!==versions[k]&&!(readBase&&Object.hasOwn(readBase,k)&&current[k]===readBase[k]));super.replace(result);this.background=structuredClone(result);
     for(const key of keep){if(readBase&&Object.hasOwn(readBase,key))this.saved[key]=readBase[key];if(key==='placement')this.state=optimisticPlacement(this.state,this.memberId,current[key]);else this.own[key]=current[key];}

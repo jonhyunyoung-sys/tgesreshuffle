@@ -1,6 +1,6 @@
 import {createAdminBoardRenderer} from './admin-board-render.mjs';
 import {teacherBoardHtml,slotOccupancy} from './teacher-board.mjs';
-import {groups} from './core.mjs';
+import {groups,isInputOpen} from './core.mjs';
 
 const setText=(node,value)=>{if(node&&node.textContent!==value)node.textContent=value;};
 const setAttr=(node,key,value)=>{if(node&&node.getAttribute(key)!==String(value))node.setAttribute(key,String(value));};
@@ -37,7 +37,7 @@ export function createTeacherLayers(board,{renderer=null}={}){
       if(!separated)return background.render(teacherBoardHtml(state,id));
       const own=state.members.find(member=>member.id===id);if(!own)return false;const requested=own.placement||'';unavailable=!docks.has(requested);const destination=unavailable?'':requested,dock=docks.get(destination);if(!dock)return false;let changed=false;
       if(!actor||actorId!==id){actor?.remove();actor=doc.createElement('div');actor.className='teacher-card mine own-card';actor.setAttribute('tabindex','-1');actor.setAttribute('data-card-member',id);actor.setAttribute('data-own-card','');const name=doc.createElement('span');name.className='teacher-name';actor.append(name);actorId=id;previous=null;changed=true;}
-      const name=actor.querySelector('.teacher-name'),label=own.displayName||own.name;if(name.textContent!==label){name.textContent=label;changed=true;}setAttr(actor,'draggable',!!state.settings.accepting);
+      const name=actor.querySelector('.teacher-name'),label=own.displayName||own.name;if(name.textContent!==label){name.textContent=label;changed=true;}setAttr(actor,'draggable',isInputOpen(state.settings));
       if(unavailable)setAttr(actor,'aria-label',label+' · 이전 자리가 변경되었습니다. 위치를 다시 골라 주세요.');else actor.removeAttribute('aria-label');
       if(actor.parentElement!==dock){dock.append(actor);changed=true;}
       if(previous!==destination){slots.get(previous)?.classList.remove('my-slot');slots.get(destination)?.classList.add('my-slot');stats(state,[previous,destination]);previous=destination;changed=true;}
