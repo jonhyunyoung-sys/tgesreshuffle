@@ -154,3 +154,6 @@
 .ctx-item.ctx-anomaly-ack:hover,.ctx-item.ctx-anomaly-ack:focus-visible{background:#fef2f2}
 .ctx-item.ctx-anomaly-ack.is-multi{color:#be185d}
 .ctx-item.ctx-anomaly-ack.is-multi:hover,.ctx-item.ctx-anomaly-ack.is-multi:focus-visible{background:#fdf2f8}
+.code-input-row{display:flex;gap:6px;align-items:stretch}
+.code-input-row input{flex:1;min-width:0}
+.code-toggle-button{flex:0 0 auto;white-space:nowrap;padding:0 12px}

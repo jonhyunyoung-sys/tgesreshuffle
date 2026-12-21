@@ -1,7 +1,7 @@
 import {createBoardZoom} from './board-zoom.mjs';
 import {LiveCadence} from './live-cadence.mjs';
 import {createBoardUpdates} from './board-updates.mjs';
-import {normalizeSchoolCode,newSchoolCode,teacherLink} from './school-links.mjs';
+import {normalizeSchoolCode,newSchoolCode,teacherLink,hangulToQwerty} from './school-links.mjs';
 import {qrSvg,qrPng} from './qr.mjs';
 import {createScreenFit} from './screen-fit.mjs';
 import {createDragScroll} from './drag-scroll.mjs';
@@ -330,12 +330,26 @@ function cardHtml(member,baseMembers){
 function showLogin(mode='enter'){
   if(!['enter','create','legacy'].includes(mode))mode='enter';
   const create=mode==='create',legacy=mode==='legacy';
-  openDialog(legacy?'기존 학교 자료 연결':create?'새 학교 보드 만들기':'학교 관리자 입장',`<p class="form-help">학교 입장 코드마다 보드와 선생님 자료가 분리됩니다. 코드는 관리자끼리만 공유하고 선생님께는 교사용 링크를 배포하세요.</p><nav class="school-entry-tabs"><button class="button ${mode==='enter'?'primary':''}" data-school-mode="enter">코드로 입장</button><button class="button ${create?'primary':''}" data-school-mode="create">새 학교 보드 만들기</button></nav><form id="login-form">${create||legacy?'<label class="field">학교 이름<input name="schoolName" maxlength="40" required placeholder="예: 새봄초등학교"></label>':''}<label class="field">${create||legacy?'등록할 관리자 입장 코드':'관리자 입장 코드'}<input name="code" maxlength="64" minlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required value="${create?newSchoolCode():''}" placeholder="영문·숫자 8~64자"></label>${create?'<div class="button-group"><button type="button" class="button" id="generate-school-code">새 코드 생성</button><button type="button" class="button" id="copy-school-code">코드 복사</button></div><p class="form-help">입장 코드를 따로 보관해 주세요. 다른 관리자도 같은 코드로 들어올 수 있습니다.</p>':''}${legacy?'<label class="field">기존 관리자 비밀번호 · 최초 연결 확인용<input name="legacyPassword" type="password" maxlength="200" autocomplete="current-password" required></label><p class="form-help">회원·배치·메모를 보존하여 새 입장 코드에 연결합니다. 이후에는 코드만 입력합니다.</p>':''}${errorHtml()}<button class="button primary full">${legacy?'기존 자료를 코드에 연결':create?'학교 보드 생성':'입장하기'}</button></form>${mode==='enter'?'<p class="form-help"><button class="text-button" data-school-mode="legacy">기존 비밀번호 보드를 입장 코드로 연결하기</button></p>':''}<p class="form-help">${isDemo?'체험 모드 · 이 브라우저에만 저장됩니다.':''}</p>`);
+  const codeInputHtml=`<div class="code-input-row"><input name="code" type="${create||legacy?'text':'password'}" lang="en" inputmode="latin" maxlength="64" minlength="8" autocomplete="${create||legacy?'off':'current-password'}" autocapitalize="characters" spellcheck="false" style="ime-mode:disabled" required value="${create?newSchoolCode():''}" placeholder="영문·숫자 8~64자">${mode==='enter'?'<button type="button" class="button code-toggle-button" id="toggle-login-code" aria-pressed="false">보기</button>':''}</div>`;
+  openDialog(legacy?'기존 학교 자료 연결':create?'새 학교 보드 만들기':'학교 관리자 입장',`<p class="form-help">학교 입장 코드마다 보드와 선생님 자료가 분리됩니다. 코드는 관리자끼리만 공유하고 선생님께는 교사용 링크를 배포하세요.</p><nav class="school-entry-tabs"><button class="button ${mode==='enter'?'primary':''}" data-school-mode="enter">코드로 입장</button><button class="button ${create?'primary':''}" data-school-mode="create">새 학교 보드 만들기</button></nav><form id="login-form">${create||legacy?'<label class="field">학교 이름<input name="schoolName" maxlength="40" required placeholder="예: 새봄초등학교"></label>':''}<label class="field">${create||legacy?'등록할 관리자 입장 코드':'관리자 입장 코드'}${codeInputHtml}</label>${create?'<div class="button-group"><button type="button" class="button" id="generate-school-code">새 코드 생성</button><button type="button" class="button" id="copy-school-code">코드 복사</button></div><p class="form-help">입장 코드를 따로 보관해 주세요. 다른 관리자도 같은 코드로 들어올 수 있습니다.</p>':''}${legacy?'<label class="field">기존 관리자 비밀번호 · 최초 연결 확인용<input name="legacyPassword" type="password" maxlength="200" autocomplete="current-password" required></label><p class="form-help">회원·배치·메모를 보존하여 새 입장 코드에 연결합니다. 이후에는 코드만 입력합니다.</p>':''}${errorHtml()}<button class="button primary full">${legacy?'기존 자료를 코드에 연결':create?'학교 보드 생성':'입장하기'}</button></form>${mode==='enter'?'<p class="form-help"><button class="text-button" data-school-mode="legacy">기존 비밀번호 보드를 입장 코드로 연결하기</button></p>':''}<p class="form-help">${isDemo?'체험 모드 · 이 브라우저에만 저장됩니다.':''}</p>`);
+  const codeInput=$('#login-form [name="code"]');
+  const convertCode=()=>{if(!codeInput)return;const converted=hangulToQwerty(codeInput.value);if(converted!==codeInput.value)codeInput.value=converted;};
+  codeInput?.addEventListener('compositionend',convertCode);
+  codeInput?.addEventListener('input',event=>{if(!event.isComposing)convertCode();});
+  content.querySelector('#toggle-login-code')?.addEventListener('click',event=>{
+    if(!codeInput)return;
+    const show=codeInput.type==='password';
+    codeInput.type=show?'text':'password';
+    event.currentTarget.textContent=show?'숨기기':'보기';
+    event.currentTarget.setAttribute('aria-pressed',String(show));
+    codeInput.focus();
+  });
+  if(mode==='enter')requestAnimationFrame(()=>codeInput?.focus());
   content.querySelectorAll('[data-school-mode]').forEach(button=>button.onclick=()=>{if(!busy)showLogin(button.dataset.schoolMode);});
   content.querySelector('#generate-school-code')?.addEventListener('click',()=>{$('#login-form [name="code"]').value=newSchoolCode();});
   content.querySelector('#copy-school-code')?.addEventListener('click',()=>copyLink($('#login-form [name="code"]').value,$('#login-form [name="code"]')));
   $('#login-form').onsubmit=async event=>{
-    event.preventDefault();if(busy)return;const form=new FormData(event.target);let code;try{code=normalizeSchoolCode(form.get('code'));}catch(error){return formError(error);}busy=true;setBusy(true);
+    event.preventDefault();if(busy)return;convertCode();const form=new FormData(event.target);let code;try{code=normalizeSchoolCode(hangulToQwerty(form.get('code')));}catch(error){return formError(error);}busy=true;setBusy(true);
     try{const result=await request(legacy?'claimLegacySchool':'openSchool',{code,...(create?{create:true}:{}),...(create||legacy?{schoolName:form.get('schoolName')}:{}),...(legacy?{legacyPassword:form.get('legacyPassword')}:{})});
       if((adminDraft?.dirty||inlineDirty())&&(auth?.session.schoolId||'')!==(result.session.schoolId||'')&&!(!(auth?.session.schoolId)&&result.state.school?.legacyLinked))throw new Error('다른 학교로 바꾸기 전에 현재 임시 변경을 반영하거나 취소해 주세요.');
       saveAuth(result,{keepDraft:!!adminDraft?.dirty||inlineDirty()});dialog.close();toast(`${result.state.school?.name||'학교'} 보드에 입장했습니다.`);
