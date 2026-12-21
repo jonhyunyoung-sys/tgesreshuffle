@@ -14,14 +14,15 @@ import {TeacherAutosave} from './teacher-autosave.mjs';
 import {saveStatus} from './save-status.mjs';
 import {createTeacherTransport} from './teacher-transport.mjs';
 import {request,isDemo} from './api.mjs';
-import {entryIdentity,identityForMember,rememberEntry,rememberedIdentity,forgetAutoEntry,normalizeTeacherName} from './teacher-entry.mjs';
+import {entryIdentity,identityForMember,rememberEntry,rememberedIdentity,forgetAutoEntry,normalizeTeacherName,browserIdentityKey} from './teacher-entry.mjs';
 import {groups,escapeHtml as h,inputLockStatus,isInputOpen,formatDeadline} from './core.mjs';
 import {ownPlacementLabel,visibilityLabels,slotOccupancy} from './teacher-board.mjs';
 const $=s=>document.querySelector(s),dialog=$('#dialog');
 const layers=createTeacherLayers($('#board'));let gestureActive=false;
 const invite=teacherInvite(location.hash),scope=invite?.schoolId||'legacy';const inviteReady=!!invite||isDemo;
-const sessionKey=`jarimoeum-teacher-session-v2-${isDemo?'demo':'live'}-${scope}`,identityKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}-${scope}`;
+const sessionKey=`jarimoeum-teacher-session-v2-${isDemo?'demo':'live'}-${scope}`,identityKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}-${scope}`,browserKeyName=`jarimoeum-browser-v1-${isDemo?'demo':'live'}-${scope}`;
 const storage={getItem:k=>{try{return localStorage.getItem(k);}catch(_){return null;}},setItem:(k,v)=>{try{localStorage.setItem(k,v);}catch(_){}}};
+const browserKey=()=>browserIdentityKey(storage,browserKeyName);
 const screenFit=createScreenFit($('#board'),$('#board-viewport'),$('#screen-fit-status'),{canLayout:()=>!gestureActive}),dragScroll=createDragScroll($('#board'));
 const controlMenu=createControlMenu($('#control-menu'),$('#control-toggle'),$('#control-close'));
 const boardZoom=createBoardZoom($('#board'),$('#board-viewport'),{schedule:screenFit.schedule,storageKey:`jarimoeum-zoom-teacher-${scope}`});
@@ -113,7 +114,7 @@ function acceptEntry(result,identity,name){
 }
 async function resumeRemembered(identity){
   if(!identity)return false;
-  const result=await teacherRequest('teacherResume',{...invite,name:identity.name,deviceKey:identity.key});
+  const result=await teacherRequest('teacherResume',{...invite,name:identity.name,deviceKey:identity.key,browserKey:browserKey()});
   if(result.requiresIdentityNote||result.session?.memberId!==identity.memberId)throw Object.assign(new Error('이름을 확인하고 다시 입장해 주세요.'),{code:'AUTH'});
   acceptEntry(result,identity,identity.name);return true;
 }
@@ -126,7 +127,7 @@ async function enter(name,identity=null,note=''){
   $('#entry-form').querySelectorAll('input,button').forEach(el=>el.disabled=true);$('#dialog-body').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=true);
   try{
     if(!identity)await schoolEntry.prepareIdentity();
-    pending=identity||entryIdentity(name,storage,identityKey);const result=await teacherRequest('teacherEntry',{...invite,name:normalizeTeacherName(name),deviceKey:pending.key,...(note?{identityNote:note}:{})});
+    pending=identity||entryIdentity(name,storage,identityKey);const result=await teacherRequest('teacherEntry',{...invite,name:normalizeTeacherName(name),deviceKey:pending.key,browserKey:browserKey(),...(note?{identityNote:note}:{})});
     if(result.requiresIdentityNote){showDuplicate(name,pending,result.message);return;}
     acceptEntry(result,pending,name);dialog.close();message='이름으로 입장했습니다.';render();
   }catch(cause){error.textContent=cause.message;}
@@ -137,7 +138,7 @@ function showDuplicate(name,identity,text){
   $('#duplicate-form').onsubmit=e=>{e.preventDefault();const note=new FormData(e.target).get('note').trim();if(note)enter(name,identity,note);};
 }
 async function sendDraft(action,payload){
-  const token=auth?.token,model=draft;try{return await teacherRequest(action,{...payload,token});}catch(error){if(error.code!=='UNAUTHORIZED'||!model||auth?.token!==token)throw error;const identity=identityForMember(model.own.name,model.memberId,storage,identityKey),renewed=await teacherRequest('teacherResume',{...invite,name:model.own.name,deviceKey:identity.key});if(renewed.requiresIdentityNote||renewed.session?.memberId!==model.memberId){const e=new Error('이름으로 다시 입장해 주세요. 저장 대기 내용은 이 기기에 보관했습니다.');e.code='AUTH';throw e;}auth={token:renewed.token,session:renewed.session};try{sessionStorage.setItem(sessionKey,JSON.stringify(auth));}catch(_){}return teacherRequest(action,{...payload,token:auth.token});}
+  const token=auth?.token,model=draft;try{return await teacherRequest(action,{...payload,token});}catch(error){if(error.code!=='UNAUTHORIZED'||!model||auth?.token!==token)throw error;const identity=identityForMember(model.own.name,model.memberId,storage,identityKey),renewed=await teacherRequest('teacherResume',{...invite,name:model.own.name,deviceKey:identity.key,browserKey:browserKey()});if(renewed.requiresIdentityNote||renewed.session?.memberId!==model.memberId){const e=new Error('이름으로 다시 입장해 주세요. 저장 대기 내용은 이 기기에 보관했습니다.');e.code='AUTH';throw e;}auth={token:renewed.token,session:renewed.session};try{sessionStorage.setItem(sessionKey,JSON.stringify(auth));}catch(_){}return teacherRequest(action,{...payload,token:auth.token});}
 }
 async function refresh(quiet=false){
   if(!auth||reading||dragging||touchDrag.active)return;reading=true;updateStatus();try{if(!draft)await restoreSession();else await autosave.refresh();message='목록을 새로고침했습니다.';if(!quiet)toast(message);queueRender();}catch(error){if(!draft){clearAuth();$('#entry-form .form-error').textContent=error.message;}else{message=error.message;toast(error.message,true);updateStatus();}}finally{reading=false;if(draft)updateStatus();}

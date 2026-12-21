@@ -1,5 +1,14 @@
-const memory=new Map();
+const memory=new Map(),browserMemory=new Map();
 export const normalizeTeacherName=value=>String(value??'').trim().normalize('NFC');
+export function browserIdentityKey(storage,storageKey='jarimoeum-browser-v1'){
+  try{const saved=storage?.getItem?.(storageKey);if(typeof saved==='string'&&/^[A-Za-z0-9_-]{32,128}$/.test(saved)){browserMemory.set(storageKey,saved);return saved;}}catch(_){}
+  const cached=browserMemory.get(storageKey);
+  if(typeof cached==='string'&&/^[A-Za-z0-9_-]{32,128}$/.test(cached))return cached;
+  const created=crypto.randomUUID()+crypto.randomUUID();
+  browserMemory.set(storageKey,created);
+  try{storage?.setItem?.(storageKey,created);}catch(_){}
+  return created;
+}
 function readEntries(storage,key){
   try{const parsed=JSON.parse(storage.getItem(key));if(Array.isArray(parsed))return parsed.filter(item=>typeof item?.name==='string'&&typeof item.key==='string'&&/^[A-Za-z0-9_-]{32,128}$/.test(item.key));}catch(_){}
   return memory.get(key)||[];

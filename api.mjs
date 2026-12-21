@@ -12,8 +12,21 @@ function attachDemoKey(member,hash){
   for(const item of [...(Array.isArray(member.entryKeyHashes)?member.entryKeyHashes:[]),member.entryKeyHash,hash])if(item&&!list.includes(item))list.push(item);
   member.entryKeyHashes=list.slice(-10);member.entryKeyHash=hash;
 }
+function cleanBrowserKey(value){return typeof value==='string'&&/^[A-Za-z0-9_-]{32,128}$/.test(value)?value:'';}
+function memberBrowserKeys(member){
+  const seen=new Set();
+  for(const item of (Array.isArray(member?.browserKeyHashes)?member.browserKeyHashes:[]))if(typeof item==='string'&&item)seen.add(item);
+  return [...seen];
+}
+function attachDemoBrowserKey(member,hash){
+  if(!member||!hash)return;
+  const list=memberBrowserKeys(member);
+  if(!list.includes(hash))list.push(hash);
+  member.browserKeyHashes=list.slice(-10);
+}
 function mergeDemoKeys(target,source){
   for(const item of [...(Array.isArray(source?.entryKeyHashes)?source.entryKeyHashes:[]),source?.entryKeyHash])if(item)attachDemoKey(target,item);
+  for(const item of memberBrowserKeys(source))attachDemoBrowserKey(target,item);
 }
 function memberKeyList(member){
   const seen=new Set();
@@ -21,7 +34,7 @@ function memberKeyList(member){
   return [...seen];
 }
 function memberDeviceCount(member){
-  return memberKeyList(member).length;
+  return Math.max(memberBrowserKeys(member).length,memberKeyList(member).length);
 }
 function demoAnomalySig(text){
   let h1=0x811c9dc5,h2=0x01000193;
@@ -31,14 +44,14 @@ function demoAnomalySig(text){
 function computeAnomalyMap(state){
   const members=Array.isArray(state?.members)?state.members:[],namesByKey=new Map(),keysById=new Map(),result=new Map();
   for(const m of members){
-    const keys=memberKeyList(m),name=String(m?.name||'').normalize('NFC');
-    keysById.set(m.id,keys);
-    for(const k of keys){if(!namesByKey.has(k))namesByKey.set(k,new Set());if(name)namesByKey.get(k).add(name);}
+    const crossKeys=[...memberBrowserKeys(m).map(k=>'b:'+k),...memberKeyList(m).map(k=>'e:'+k)],name=String(m?.name||'').normalize('NFC');
+    keysById.set(m.id,crossKeys);
+    for(const k of crossKeys){if(!namesByKey.has(k))namesByKey.set(k,new Set());if(name)namesByKey.get(k).add(name);}
   }
   for(const m of members){
-    const keys=keysById.get(m.id)||[],deviceCount=keys.length,ownName=String(m?.name||'').normalize('NFC');
+    const crossKeys=keysById.get(m.id)||[],deviceCount=memberDeviceCount(m),ownName=String(m?.name||'').normalize('NFC');
     const shared=new Set();
-    for(const k of keys){const names=namesByKey.get(k);if(names)for(const n of names)if(n!==ownName)shared.add(n);}
+    for(const k of crossKeys){const names=namesByKey.get(k);if(names)for(const n of names)if(n!==ownName)shared.add(n);}
     const sharedNames=[...shared].sort(),reasons=[];
     if(sharedNames.length)reasons.push('동일 기기 타인 접속');
     if(deviceCount>=3)reasons.push(`연결 기기 ${deviceCount}대`);
@@ -120,19 +133,23 @@ async function demoRequest(action,req){
   function issue(session,deviceTag=''){session.schoolId=demoSchool?.id||'';if(session.role==='teacher')session.deviceTag=deviceTag||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
   if(action==='teacherEntry'||action==='teacherResume'){
     const name=String(req.name||'').trim().normalize('NFC');if(!name||name.length>30||!/^[-_a-zA-Z0-9]{32,128}$/.test(req.deviceKey||''))throw new ApiError('ENTRY_INVALID','이름과 입장 정보를 확인하세요.');
-    const entryHash=await demoHash(req.deviceKey,'demo-entry-v2'),tag=await demoDeviceTag(entryHash),own=state.members.find(m=>memberHasKey(m,entryHash));
-    if(action==='teacherResume'||req.resumeOnly===true){if(!own)throw new ApiError('ENTRY_NOT_FOUND','이전 카드를 찾을 수 없습니다. 이름을 확인하고 다시 입장해 주세요.');return issue({role:'teacher',memberId:own.id},tag);}
-    const matches=state.members.filter(m=>String(m.name||'').trim().normalize('NFC')===name);
-    if(own&&(String(own.name||'').trim().normalize('NFC')===name||!matches.length))return issue({role:'teacher',memberId:own.id},tag);
+    const entryHash=await demoHash(req.deviceKey,'demo-entry-v2'),bKey=cleanBrowserKey(req.browserKey),browserHash=bKey?await demoHash(bKey,'demo-browser-v1'):'',tag=await demoDeviceTag(browserHash||entryHash),own=state.members.find(m=>memberHasKey(m,entryHash));
     const now=new Date().toISOString();
+    const bindBrowserAndIssue=member=>{
+      if(browserHash&&!memberBrowserKeys(member).includes(browserHash)){attachDemoBrowserKey(member,browserHash);state.revision++;state.updatedAt=now;if(computeAnomalyMap(state).get(member.id)?.active)state.viewRevision=state.revision;storeDemo(state);}
+      return issue({role:'teacher',memberId:member.id},tag);
+    };
+    if(action==='teacherResume'||req.resumeOnly===true){if(!own)throw new ApiError('ENTRY_NOT_FOUND','이전 카드를 찾을 수 없습니다. 이름을 확인하고 다시 입장해 주세요.');return bindBrowserAndIssue(own);}
+    const matches=state.members.filter(m=>String(m.name||'').trim().normalize('NFC')===name);
+    if(own&&(String(own.name||'').trim().normalize('NFC')===name||!matches.length))return bindBrowserAndIssue(own);
     if(matches.length){
       const homonym=isHomonymName(state.settings,name);
       const unclaimedSingle=matches.length===1&&!matches[0].entryKeyHash&&!(Array.isArray(matches[0].entryKeyHashes)&&matches[0].entryKeyHashes.length);
       if(!homonym||unclaimedSingle){
         const latest=matches.length===1?matches[0]:planDuplicateCleanup(matches).groups[0].keep;
-        attachDemoKey(latest,entryHash);if(!latest.firstEnteredAt)latest.firstEnteredAt=now;
+        attachDemoKey(latest,entryHash);if(browserHash)attachDemoBrowserKey(latest,browserHash);if(!latest.firstEnteredAt)latest.firstEnteredAt=now;
         recordDemoActivity(state,{at:now,type:'device',actor:'teacher',memberId:latest.id,name:latest.name,device:tag});
-        state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:latest.id},tag);
+        state.revision++;state.updatedAt=now;if(computeAnomalyMap(state).get(latest.id)?.active)state.viewRevision=state.revision;storeDemo(state);return issue({role:'teacher',memberId:latest.id},tag);
       }
       const identityNote=String(req.identityNote||'').trim();
       if(!identityNote)return {requiresIdentityNote:true,name,message:'같은 이름의 선생님이 이미 있습니다. 동명이인 구분을 위해 현재 맡고 계신 학년·반 또는 직급을 메모해 주세요. 관리자가 확인할 수 있습니다.'};
@@ -140,14 +157,14 @@ async function demoRequest(action,req){
       if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
       if(identityNote.length>100)throw new ApiError('ENTRY_INVALID','확인 메모는 100자 이내로 입력하세요.');
       const dup={id:crypto.randomUUID(),name,placement:null,note:'',identityNote,identityStatus:'pending',createdAt:now,updatedAt:now,firstEnteredAt:now};
-      attachDemoKey(dup,entryHash);state.members.push(dup);
+      attachDemoKey(dup,entryHash);if(browserHash)attachDemoBrowserKey(dup,browserHash);state.members.push(dup);
       recordDemoActivity(state,{at:now,type:'join',actor:'teacher',memberId:dup.id,name:dup.name,device:tag});
       state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:dup.id},tag);
     }
     if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
     if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
     const member={id:crypto.randomUUID(),name,placement:null,note:'',identityNote:'',identityStatus:'none',createdAt:now,updatedAt:now,firstEnteredAt:now};
-    attachDemoKey(member,entryHash);state.members.push(member);
+    attachDemoKey(member,entryHash);if(browserHash)attachDemoBrowserKey(member,browserHash);state.members.push(member);
     recordDemoActivity(state,{at:now,type:'join',actor:'teacher',memberId:member.id,name:member.name,device:tag});
     state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:member.id},tag);
   }
@@ -314,7 +331,7 @@ function view(state,session){
   const anomalies=admin?computeAnomalyMap(state):null;
   state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=22;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;delete safe.activityLog;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;delete safe.settings.homonymNames;}
   safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
-  safe.members.forEach(m=>{const deviceCount=memberDeviceCount(m),anom=anomalies?.get(m.id);delete m.demoEntryKey;delete m.entryKeyHash;delete m.entryKeyHashes;delete m.anomalyAck;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(admin||m.id===session.memberId)m.deviceCount=deviceCount;if(admin){m.anomaly=!!anom?.active;m.anomalySummary=anom?.active?anom.summary:'';}if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
+  safe.members.forEach(m=>{const deviceCount=memberDeviceCount(m),anom=anomalies?.get(m.id);delete m.demoEntryKey;delete m.entryKeyHash;delete m.entryKeyHashes;delete m.browserKeyHashes;delete m.anomalyAck;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(admin||m.id===session.memberId)m.deviceCount=deviceCount;if(admin){m.anomaly=!!anom?.active;m.anomalySummary=anom?.active?anom.summary:'';}if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }
 function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:22,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}

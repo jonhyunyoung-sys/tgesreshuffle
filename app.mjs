@@ -25,7 +25,7 @@ import {rosterTemplate,readXlsx,XLSX_MIME} from './xlsx.mjs';
 import {validateRoster} from './roster.mjs';
 import {reportModel,reportHtml,reportSvg,reportXlsx,downloadBlob,pngBlob,printReport} from './board-export.mjs';
 import {normalizeViewSettings,FONT_STEPS} from './view-settings.mjs';
-import {entryIdentity,rememberEntry,normalizeTeacherName} from './teacher-entry.mjs';
+import {entryIdentity,rememberEntry,normalizeTeacherName,browserIdentityKey} from './teacher-entry.mjs';
 
 const $=selector=>document.querySelector(selector);
 const request=createBackgroundTransport({apiUrl:isDemo?'':window.APP_CONFIG.apiUrl,fallback:apiRequest});
@@ -52,7 +52,7 @@ createRoleDrag($('#board'),$('#board-viewport'),{
 });
 let viewSettings=normalizeViewSettings(),viewKey=null,appliedView='',searchTimer=0,composingSearch=false;
 let currentTeacherIdentity=null;
-const entryStorageKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}`;
+const entryStorageKey=`jarimoeum-entry-v1-${isDemo?'demo':'live'}`,browserKeyName=`jarimoeum-browser-v1-${isDemo?'demo':'live'}`;
 const entryStorage={getItem:key=>{try{return localStorage.getItem(key);}catch(_){return null;}},setItem:(key,value)=>{try{localStorage.setItem(key,value);}catch(_){}}};
 const boardUpdates=createBoardUpdates({storage:entryStorage,onChange:hint=>{if(adminDraft&&hint.schoolId===(auth?.session.schoolId||'')&&hint.revision>adminDraft.latest.revision){adminCadence.activity();scheduleAdminPoll(200);}}});
 const BOARD_MIME='application/x-jarimoeum-board';
@@ -354,7 +354,7 @@ async function submitTeacherEntry(value,{identity=null,identityNote='',errorElem
   try{pending=identity||entryIdentity(name,entryStorage,entryStorageKey);}catch(error){if(errorElement)errorElement.textContent=error.message;return;}
   busy=true;setBusy(true);if(errorElement)errorElement.textContent='';
   try{
-    result=await request('teacherEntry',{name,deviceKey:pending.key,...(identityNote?{identityNote}:{})});
+    result=await request('teacherEntry',{name,deviceKey:pending.key,browserKey:browserIdentityKey(entryStorage,browserKeyName),...(identityNote?{identityNote}:{})});
     if(!result.requiresIdentityNote){saveAuth(result,{keepDraft:!!adminDraft?.dirty});currentTeacherIdentity=pending;const own=state.members.find(m=>m.id===auth.session.memberId);rememberEntry(name,pending,own,entryStorage,entryStorageKey);success=true;dialog.close();}
   }catch(error){if(errorElement?.isConnected)errorElement.textContent=error.message;else toast(error.message,true);}
   finally{busy=false;setBusy(false);if(success){render();toast('이름으로 입장했습니다. 내 희망 자리를 골라주세요.');}else if(!state)$('#sync-label').textContent='관리자로 로그인해 주세요';}
