@@ -12,11 +12,12 @@ function compareFreshness(a,b){
   return 0;
 }
 
-export function planDuplicateCleanup(members=[]){
+export function planDuplicateCleanup(members=[],{ignoreNames=[]}={}){
+  const ignored=new Set((Array.isArray(ignoreNames)?ignoreNames:[]).map(normalizeName).filter(Boolean));
   const byName=new Map();
   members.forEach((member,index)=>{
     const name=normalizeName(member?.name);
-    if(!name)return;
+    if(!name||ignored.has(name))return;
     if(!byName.has(name))byName.set(name,[]);
     byName.get(name).push({member,index,score:memberFreshness(member,index)});
   });
@@ -33,7 +34,7 @@ export function planDuplicateCleanup(members=[]){
 }
 
 export function deduplicateMembersState(state,{now=new Date().toISOString(),attachKeys=null}={}){
-  const plan=planDuplicateCleanup(state?.members||[]);
+  const plan=planDuplicateCleanup(state?.members||[],{ignoreNames:state?.settings?.homonymNames||[]});
   if(!plan.removedCount)return {changed:false,state,groups:0,removed:0};
   const next=copy(state),byId=new Map(next.members.map(member=>[member.id,member])),removedSet=new Set(plan.removeIds);
   const replacementById=new Map();

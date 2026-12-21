@@ -23,6 +23,7 @@ export function applyAdminTransaction(state,patch,batchId){
   if(!['own','counts','all','shared'].includes(next.settings.teacherVisibility||'own'))fail('VALIDATION','공개 범위를 확인하세요.');
   if(next.settings.acceptingUntil!==undefined&&next.settings.acceptingUntil!==''){if(typeof next.settings.acceptingUntil!=='string'||next.settings.acceptingUntil.length>40||!Number.isFinite(Date.parse(next.settings.acceptingUntil)))fail('VALIDATION','입력 마감 기한을 확인하세요.');const y=new Date(Date.parse(next.settings.acceptingUntil)).getUTCFullYear();if(y<2000||y>2200)fail('VALIDATION','입력 마감 기한 연도를 확인하세요.');}
   if(next.settings.notice!==undefined&&(typeof next.settings.notice!=='string'||next.settings.notice.trim().length>1000))fail('VALIDATION','공지사항은 1,000자 이내로 입력하세요.');
+  if(next.settings.homonymNames!==undefined&&(!Array.isArray(next.settings.homonymNames)||next.settings.homonymNames.length>200||next.settings.homonymNames.some(item=>typeof item!=='string'||!item.trim()||item.trim().length>30)))fail('VALIDATION','동명이인 이름 목록을 확인하세요.');
   if(changed){if(patch.create.length||patch.update.length||patch.remove.length||patch.settings)next.snapshots.unshift({id:'auto_'+batchId,name:'반영 전 위치 자동 보관',createdAt:now,placements:state.members.map(m=>({id:m.id,placement:m.placement||null}))});next.snapshots=next.snapshots.slice(0,10);next.recentAdminBatches=[...(next.recentAdminBatches||[]),{id:batchId,hash:fingerprint}].slice(-20);next.revision=state.revision+1;next.updatedAt=now;}
   return next;
 }

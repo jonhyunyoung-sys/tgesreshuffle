@@ -15,6 +15,17 @@ function attachDemoKey(member,hash){
 function mergeDemoKeys(target,source){
   for(const item of [...(Array.isArray(source?.entryKeyHashes)?source.entryKeyHashes:[]),source?.entryKeyHash])if(item)attachDemoKey(target,item);
 }
+function cleanHomonymNames(value){
+  if(value===undefined||value===null)return [];
+  if(!Array.isArray(value)||value.length>200)throw new ApiError('VALIDATION','동명이인 목록은 최대 200개입니다.');
+  const seen=new Set(),result=[];
+  for(const item of value){const name=String(item??'').trim().normalize('NFC');if(!name||name.length>30)throw new ApiError('VALIDATION','동명이인 이름을 1~30자로 입력하세요.');if(!seen.has(name)){seen.add(name);result.push(name);}}
+  return result;
+}
+function isHomonymName(settings,name){
+  const key=String(name||'').trim().normalize('NFC');
+  return !!key&&Array.isArray(settings?.homonymNames)&&settings.homonymNames.some(item=>String(item||'').trim().normalize('NFC')===key);
+}
 let demoSchool=null;
 const demoStoreKey=()=>demoSchool&&!demoSchool.legacyLinked?DEMO_KEY+'-'+demoSchool.id:DEMO_KEY;
 export const isDemo = !window.APP_CONFIG?.apiUrl;
@@ -56,7 +67,7 @@ async function demoRequest(action,req){
   else if(req.schoolId){demoSchool=schools.find(s=>s.id===req.schoolId);if(!demoSchool||req.teacherKey!==demoSchool.teacherKey||!(['schoolInfo','teacherEntry','teacherResume'].includes(action)||action==='login'&&req.role==='teacher'))throw new ApiError('FORBIDDEN','올바른 교사용 링크로 입장하세요.');}
   if(routeSession?.role==='admin'){const linked=schools.find(s=>s.legacyLinked);if(demoSchool?(routeSession.adminEpoch||'')!==(demoSchool.adminEpoch||''):linked?.adminEpoch)throw new ApiError('UNAUTHORIZED','관리자 코드가 변경되었습니다. 새 코드로 다시 입장하세요.');}
   if(!routeSession&&!req.schoolId&&schools.some(s=>s.legacyLinked)&&['teacherEntry','teacherResume','login'].includes(action))throw new ApiError('SCHOOL_REQUIRED','관리자는 코드로, 교사는 학교 링크로 입장하세요.');
-  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:19,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
+  if(action==='schoolInfo'){if(!demoSchool)throw new ApiError('SCHOOL_REQUIRED','학교 전용 링크로 입장하세요.');return {schemaVersion:20,school:{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked}};}
   const state=await protectDemoState(loadDemo());if(state._demoCredentialsChanged)storeDemo(state);
   function issue(session){session.schoolId=demoSchool?.id||'';const token=crypto.randomUUID();sessions.set(token,session);sessionStorage.setItem('jarimoeum-demo-auth-'+token,JSON.stringify({token,session}));return {token,session,state:view(state,session)};}
   if(action==='teacherEntry'||action==='teacherResume'){
@@ -67,9 +78,20 @@ async function demoRequest(action,req){
     if(own&&(String(own.name||'').trim().normalize('NFC')===name||!matches.length))return issue({role:'teacher',memberId:own.id});
     const now=new Date().toISOString();
     if(matches.length){
-      const latest=matches.length===1?matches[0]:planDuplicateCleanup(matches).groups[0].keep;
-      attachDemoKey(latest,entryHash);if(!latest.firstEnteredAt)latest.firstEnteredAt=now;
-      state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:latest.id});
+      const homonym=isHomonymName(state.settings,name);
+      const unclaimedSingle=matches.length===1&&!matches[0].entryKeyHash&&!(Array.isArray(matches[0].entryKeyHashes)&&matches[0].entryKeyHashes.length);
+      if(!homonym||unclaimedSingle){
+        const latest=matches.length===1?matches[0]:planDuplicateCleanup(matches).groups[0].keep;
+        attachDemoKey(latest,entryHash);if(!latest.firstEnteredAt)latest.firstEnteredAt=now;
+        state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:latest.id});
+      }
+      const identityNote=String(req.identityNote||'').trim();
+      if(!identityNote)return {requiresIdentityNote:true,name,message:'같은 이름의 선생님이 이미 있습니다. 동명이인 구분을 위해 현재 맡고 계신 학년·반 또는 직급을 메모해 주세요. 관리자가 확인할 수 있습니다.'};
+      if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
+      if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
+      if(identityNote.length>100)throw new ApiError('ENTRY_INVALID','확인 메모는 100자 이내로 입력하세요.');
+      const dup={id:crypto.randomUUID(),name,placement:null,note:'',identityNote,identityStatus:'pending',createdAt:now,updatedAt:now,firstEnteredAt:now};
+      attachDemoKey(dup,entryHash);state.members.push(dup);state.revision++;state.updatedAt=now;storeDemo(state);return issue({role:'teacher',memberId:dup.id});
     }
     if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');
     if(state.members.length>=1000)throw new ApiError('VALIDATION','최대 1,000명까지 등록할 수 있습니다.');
@@ -116,11 +138,12 @@ async function demoRequest(action,req){
   }
   if(action==='saveBoardControls'){
     if(!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
-    const hasAccepting=Object.hasOwn(req,'accepting'),hasUntil=Object.hasOwn(req,'acceptingUntil'),hasNotice=Object.hasOwn(req,'notice');
-    if(!hasAccepting&&!hasUntil&&!hasNotice)throw new ApiError('VALIDATION','저장할 설정 항목이 없습니다.');
+    const hasAccepting=Object.hasOwn(req,'accepting'),hasUntil=Object.hasOwn(req,'acceptingUntil'),hasNotice=Object.hasOwn(req,'notice'),hasHomonym=Object.hasOwn(req,'homonymNames');
+    if(!hasAccepting&&!hasUntil&&!hasNotice&&!hasHomonym)throw new ApiError('VALIDATION','저장할 설정 항목이 없습니다.');
     if(hasAccepting){if(typeof req.accepting!=='boolean')throw new ApiError('VALIDATION','잠금 설정이 올바르지 않습니다.');state.settings.accepting=req.accepting;}
     if(hasUntil){const raw=req.acceptingUntil;if(raw===undefined||raw===null||raw==='')state.settings.acceptingUntil='';else{if(typeof raw!=='string'||raw.length>40||!Number.isFinite(Date.parse(raw)))throw new ApiError('VALIDATION','입력 마감 기한 형식을 확인하세요.');const d=new Date(Date.parse(raw)),y=d.getUTCFullYear();if(y<2000||y>2200)throw new ApiError('VALIDATION','입력 마감 기한 연도를 확인하세요.');state.settings.acceptingUntil=d.toISOString();}}
     if(hasNotice){if(typeof req.notice!=='string'||req.notice.trim().length>1000)throw new ApiError('VALIDATION','공지사항은 1,000자 이내로 입력하세요.');state.settings.notice=req.notice.trim();}
+    if(hasHomonym)state.settings.homonymNames=cleanHomonymNames(req.homonymNames);
     state.revision++;state.viewRevision=state.revision;state.updatedAt=new Date().toISOString();storeDemo(state);
     return view(state,session);
   }
@@ -144,7 +167,7 @@ async function demoRequest(action,req){
       next[key]=desired;if(actual!==desired)changed=true;
     }
     if(changed){if(!isInputOpen(state.settings))throw new ApiError('CLOSED',state.settings.accepting===false?'현재 희망 입력이 잠겨 있습니다. 관리자에게 문의하세요.':'설정한 희망 입력 기한이 마감되었습니다. 관리자에게 문의하세요.');for(const key of Object.keys(next)){if(key==='identityNote'&&m[key]!==next[key])m.identityStatus=next[key]?'pending':'none';m[key]=next[key];}m.updatedAt=new Date().toISOString();state.revision++;state.updatedAt=m.updatedAt;storeDemo(state);}
-    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:19,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
+    if(req.ackOnly===true&&Object.keys(changes).every(key=>key==='placement')&&req.knownViewRevision===(state.viewRevision||0)){const safe=view(state,session);return {kind:'saveAck',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(member=>member.id===session.memberId)};}
     return req.compact===true&&req.knownViewRevision===beforeView?positionsView(state,session):view(state,session);
   }
   if(!['move','updateProfile'].includes(action)&&!admin)throw new ApiError('FORBIDDEN','관리자만 사용할 수 있습니다.');
@@ -185,6 +208,7 @@ async function demoRequest(action,req){
     const nextSettings={...copy(req.settings),...sharing};
     if(nextSettings.acceptingUntil!==undefined&&nextSettings.acceptingUntil!==''){if(typeof nextSettings.acceptingUntil!=='string'||nextSettings.acceptingUntil.length>40||!Number.isFinite(Date.parse(nextSettings.acceptingUntil)))throw new ApiError('VALIDATION','입력 마감 기한 형식을 확인하세요.');const d=new Date(Date.parse(nextSettings.acceptingUntil)),y=d.getUTCFullYear();if(y<2000||y>2200)throw new ApiError('VALIDATION','입력 마감 기한 연도를 확인하세요.');nextSettings.acceptingUntil=d.toISOString();}
     if(nextSettings.notice!==undefined){if(typeof nextSettings.notice!=='string'||nextSettings.notice.trim().length>1000)throw new ApiError('VALIDATION','공지사항은 1,000자 이내로 입력하세요.');nextSettings.notice=nextSettings.notice.trim();}
+    nextSettings.homonymNames=cleanHomonymNames(nextSettings.homonymNames);
     state.settings=nextSettings;
   }else if(action==='moveBatch'){
     for(const move of req.moves){slot(move.placement);member(move.id).placement=move.placement||null;}
@@ -197,15 +221,15 @@ async function demoRequest(action,req){
 function view(state,session){
   const safe=copy(state),admin=session.role==='admin',mode=['own','all','counts','shared'].includes(state.settings.teacherVisibility)?state.settings.teacherVisibility:'own',ids=Array.isArray(state.settings.teacherSharedMemberIds)?state.settings.teacherSharedMemberIds:[],allowed=mode==='shared'&&ids.includes(session.memberId),visibility=admin?'all':mode==='shared'?(allowed?'shared':'own'):mode,counts=new Map(),ordinal=new Map();
   const shown=state.members.filter(m=>admin||mode==='all'||m.id===session.memberId||allowed&&ids.includes(m.id));
-  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=19;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;}
+  state.members.forEach(m=>counts.set(m.name,(counts.get(m.name)||0)+1));safe.school=demoSchool?{id:demoSchool.id,name:demoSchool.name,legacyLinked:!!demoSchool.legacyLinked,...(admin?{teacherKey:demoSchool.teacherKey}:{})}:null;safe.schemaVersion=20;safe.viewRevision=state.viewRevision||0;safe.visibility=visibility;delete safe.deletedMembers;delete safe.recentAdminBatches;if(!admin){delete safe.settings.teacherSharedMemberIds;delete safe.settings.referenceNotes;delete safe.settings.homonymNames;}
   safe.occupancyScope='all';safe.occupancy={};state.members.forEach(m=>{const key=m.placement||'';safe.occupancy[key]=(safe.occupancy[key]||0)+1;});
   safe.members.forEach(m=>{delete m.demoEntryKey;delete m.entryKeyHash;delete m.entryKeyHashes;delete m.pin;delete m.pinSalt;delete m.pinHash;delete m.demoDefaultPin;ordinal.set(m.name,(ordinal.get(m.name)||0)+1);m.sameNameCount=counts.get(m.name);m.displayName=counts.get(m.name)>1?`${m.name} · ${ordinal.get(m.name)}`:m.name;if(!admin){delete m.adminColor;delete m.pin;if(m.id!==session.memberId){delete m.privateNote;delete m.identityNote;delete m.identityStatus;delete m.identityReviewedAt;}}});
   safe.members=safe.members.filter(m=>shown.some(item=>item.id===m.id));if(!admin)safe.snapshots=[];return safe;
 }
-function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:19,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
+function adminPositionsView(state){return {kind:'adminPositions',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,placements:state.members.map(m=>[m.id,m.placement||null,m.updatedAt||null]),occupancyScope:'all',occupancy:state.members.reduce((all,m)=>{const key=m.placement||'';all[key]=(all[key]||0)+1;return all;},{})};}
 function positionsView(state,session){
   const safe=view(state,session);
-  return {kind:'positions',schemaVersion:19,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
+  return {kind:'positions',schemaVersion:20,revision:state.revision,viewRevision:state.viewRevision||0,updatedAt:state.updatedAt,own:safe.members.find(m=>m.id===session.memberId),occupancy:safe.occupancy,occupancyScope:'all',placements:safe.members.map(m=>[m.id,m.placement||null])};
 }
 function validateSharing(mode,ids,state){
   if(!['own','counts','all','shared'].includes(mode)||!Array.isArray(ids)||ids.length>1000||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,100}$/.test(id)||!state.members.some(m=>m.id===id)))throw new ApiError('VALIDATION','공개 범위와 공유할 선생님 명단을 확인하세요.');

@@ -51,7 +51,7 @@ export class AdminDraft{
   replace(state){this.base=copy(state);this.state=copy(state);this.latest=copy(state);this.remoteConflicts=0;this.history=[];this._historyBase=new WeakMap();this.batchId=null;this._patchCache=null;}
   applyBoardControls(updated){
     if(!this.dirty){this.replace(updated);return true;}
-    const keys=['accepting','acceptingUntil','notice'];
+    const keys=['accepting','acceptingUntil','notice','homonymNames'];
     const targets=[this.base,this.state,this.latest,...this.history.map(item=>this._historyBase.get(item)).filter(Boolean)];
     for(const target of targets){
       if(!target?.settings)continue;
