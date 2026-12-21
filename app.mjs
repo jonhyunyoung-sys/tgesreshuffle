@@ -267,6 +267,10 @@ async function toggleHomonymName(name){
   }catch(error){toast(error.message,true);return false;}
   finally{busy=false;setBusy(false);render();}
 }
+function anomalyKind(member){
+  if(!member?.anomaly)return '';
+  return String(member.anomalySummary||'').includes('동일 기기')?'cross':'multi';
+}
 async function acknowledgeAnomaly(memberId){
   if(!admin()||busy||!state)return false;
   const member=state.members.find(m=>m.id===memberId);if(!member)return false;
@@ -287,11 +291,11 @@ function openCardContextMenu(memberId,clientX=0,clientY=0){
   if(!admin()||busy||!state)return;
   const member=state.members.find(m=>m.id===memberId);if(!member)return;
   const menu=$('#card-context-menu');if(!menu)return;
-  const homonym=isHomonymName(member.name),anomaly=!!member.anomaly;
+  const homonym=isHomonymName(member.name),anomKind=anomalyKind(member);
   const colors=CARD_COLORS.map(c=>`<button type="button" class="ctx-color-dot ${(member.adminColor||'')===c.value?'selected':''}" data-ctx-color="${h(c.value)}" data-swatch="${h(c.value)}" title="${h(c.label)}" aria-label="카드 색상 ${h(c.label)}"></button>`).join('');
   menu.dataset.memberId=member.id;
   menu.innerHTML=`<div class="ctx-head"><b>${h(member.displayName||member.name)}</b><span>${h(slotLabel(state.settings,member.placement))}</span></div>`
-    +(anomaly?`<div class="ctx-anomaly-note">이상 감지 · ${h(member.anomalySummary||'접속 확인 필요')}</div><button type="button" role="menuitem" class="ctx-item ctx-anomaly-ack" data-ctx-action="ack-anomaly">이상 확인 완료 (빨간 표시 해제)</button><div class="ctx-divider"></div>`:'')
+    +(anomKind?`<div class="ctx-anomaly-note is-${anomKind}">이상 감지 · ${h(member.anomalySummary||'접속 확인 필요')}</div><button type="button" role="menuitem" class="ctx-item ctx-anomaly-ack is-${anomKind}" data-ctx-action="ack-anomaly">이상 확인 완료 (${anomKind==='cross'?'빨간':'분홍'} 표시 해제)</button><div class="ctx-divider"></div>`:'')
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="edit-detail">회원정보 수정</button>`
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="edit-name">이름 바로 수정</button>`
     +`<button type="button" role="menuitem" class="ctx-item" data-ctx-action="view-memo">메모 보기</button>`
@@ -314,13 +318,13 @@ function openCardContextMenu(memberId,clientX=0,clientY=0){
 }
 function cardHtml(member,baseMembers){
   const editing=inlineEditor?.kind!=='slot'&&inlineEditor?.id===member.id,mine=member.id===auth.session.memberId,changed=adminDraft&&baseMembers.get(member.id)?.placement!==member.placement;
-  const hasMemo=admin()&&!editing&&hasMemberMemo(member),homonym=admin()&&!editing&&isHomonymName(member.name),anomaly=admin()&&!editing&&!!member.anomaly;
+  const hasMemo=admin()&&!editing&&hasMemberMemo(member),homonym=admin()&&!editing&&isHomonymName(member.name),anomKind=admin()&&!editing?anomalyKind(member):'';
   const memoButton=hasMemo?`<button type="button" class="card-memo-badge" data-view-memo="${h(member.id)}" aria-label="${h(member.displayName||member.name)} 메모 보기" title="메모 보기">${MEMO_ICON_SVG}</button>`:'';
   const homonymBadge=homonym?`<span class="card-homonym-tag" title="동명이인 표시 설정 ON · 우클릭으로 해제">동명이인</span>`:'';
   const actions=admin()?`<div class="teacher-card-actions"><button class="board-icon remove-board" data-delete-teacher="${h(member.id)}" aria-label="${h(member.name)} 선생님 카드 삭제" title="선생님 카드 삭제">×</button></div>`:'';
-  const nameTitle=anomaly&&member.anomalySummary?`${member.displayName||member.name} · 이상 감지: ${member.anomalySummary}`:(member.displayName||member.name);
+  const nameTitle=anomKind&&member.anomalySummary?`${member.displayName||member.name} · 이상 감지: ${member.anomalySummary}`:(member.displayName||member.name);
   const name=editing?`<input class="card-name-input" data-inline-name="${h(member.id)}" name="name" aria-label="선생님 이름 수정" maxlength="30" required value="${h(inlineEditor.values.name)}" ${inlineEditor.error?'aria-invalid="true"':''}>`:`<button class="card-main" data-member="${h(member.id)}" aria-label="${h(member.displayName||member.name)}, 이름 수정"><span class="card-line"><span class="name-wrap"><span class="teacher-name" title="${h(nameTitle)}">${h(member.displayName||member.name)}</span></span></span></button>`;
-  return `<article class="teacher-card ${editing?'is-name-editing':''} ${hasMemo?'has-memo':''} ${homonym?'is-homonym':''} ${anomaly?'is-anomaly':''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-homonym="${homonym?'true':''}" data-anomaly="${anomaly?'true':''}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${memoButton}${name}${homonymBadge}${actions}</article>`;
+  return `<article class="teacher-card ${editing?'is-name-editing':''} ${hasMemo?'has-memo':''} ${homonym?'is-homonym':''} ${anomKind?'is-anomaly is-anomaly-'+anomKind:''} ${mine?'mine':''} ${changed?'changed':''}" data-card-member="${h(member.id)}" data-homonym="${homonym?'true':''}" data-anomaly="${anomKind}" data-color="${h(member.adminColor||'')}" draggable="${!editing&&canMove(member)}">${memoButton}${name}${homonymBadge}${actions}</article>`;
 }
 
 function showLogin(mode='enter'){
