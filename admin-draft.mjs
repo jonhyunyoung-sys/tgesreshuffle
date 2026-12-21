@@ -65,6 +65,20 @@ export class AdminDraft{
     if(!this.receive(updated)){this.latest=copy(updated);this.base.revision=updated.revision;this.state.revision=updated.revision;this.base.updatedAt=updated.updatedAt;this.state.updatedAt=updated.updatedAt;}
     return true;
   }
+  applyMemberAnomaly(memberId,updated){
+    if(!this.dirty){this.replace(updated);return true;}
+    const fresh=updated?.members?.find(m=>m.id===memberId);
+    const targets=[this.base,this.state,this.latest,...this.history.map(item=>this._historyBase.get(item)).filter(Boolean)];
+    for(const target of targets){
+      if(!target)continue;
+      if(Number(updated.schemaVersion)>0)target.schemaVersion=Math.max(Number(target.schemaVersion)||0,Number(updated.schemaVersion));
+      const row=target.members?.find(m=>m.id===memberId);
+      if(row&&fresh){row.anomaly=!!fresh.anomaly;row.anomalySummary=fresh.anomalySummary||'';}
+    }
+    this._patchCache=null;
+    if(!this.receive(updated)){this.latest=copy(updated);this.base.revision=updated.revision;this.state.revision=updated.revision;this.base.updatedAt=updated.updatedAt;this.state.updatedAt=updated.updatedAt;}
+    return true;
+  }
   receive(latest){
     latest=expandAdminPositions(this.latest,latest);
     if(this.pending||this.batchId)return false;if(latest.revision<=this.latest.revision)return true;

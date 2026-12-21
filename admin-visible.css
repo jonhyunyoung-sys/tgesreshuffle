@@ -146,3 +146,7 @@
 .activity-badge.activity-device{background:#f1f5f9;color:#334155}
 .activity-badge.activity-join{background:#e6f4ea;color:#1e6b3a}
 .activity-badge.activity-memo{background:#f5f0fb;color:#5b21b6}
+.admin-page .board .teacher-card.is-anomaly:not(.is-editing) .teacher-name{color:#dc2626;font-weight:800}
+.ctx-anomaly-note{margin:2px 4px 6px;padding:6px 8px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11.5px;font-weight:600;line-height:1.4}
+.ctx-item.ctx-anomaly-ack{color:#b91c1c;font-weight:700}
+.ctx-item.ctx-anomaly-ack:hover,.ctx-item.ctx-anomaly-ack:focus-visible{background:#fef2f2}
