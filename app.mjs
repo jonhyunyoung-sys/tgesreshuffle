@@ -179,7 +179,7 @@ function render(){
   $('#lock-schedule-button').hidden=!admin()||!state;$('#lock-schedule-button').disabled=busy;
   $('#notice-button').hidden=!admin()||!state;$('#notice-button').disabled=busy;
   $('#notice-button').textContent=noticeText?'공지사항 · 게시 중':'공지사항';
-  $('#add-board-button').hidden=!admin()||!state;$('#add-teacher-button').hidden=!admin()||!state;
+  $('#add-board-button').hidden=!admin()||!state;$('#add-board-button').disabled=busy;
   $('#admin-button').disabled=busy;$('#simulation-bar').hidden=!admin()||!state;
   if(adminDraft){const changes=adminDraft.summary;$('#simulation-description').textContent=`추가 ${changes.created} · 수정 ${changes.updated} · 삭제 ${changes.removed}${changes.settings?' · 설정 변경':''}${changes.snapshots?' · 배치안 변경':''} — 드롭 이동은 자동 저장 · 나머지는 반영으로 저장`;$('#undo-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.history.length||inlineDirty());$('#reset-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.dirty||inlineDirty());$('#apply-simulation').disabled=busy||!!adminDropSave?.running||!(adminDraft.dirty||inlineDirty());}
   if(!state){
@@ -938,7 +938,6 @@ $('#notice-button').addEventListener('click',showNoticeEditor);
 $('#edit-notice-inline').addEventListener('click',showNoticeEditor);
 $('#admin-button').addEventListener('click',()=>{if(commitInline()){render();showAdmin('settings');}});
 $('#edit-members-button').addEventListener('click',()=>{if(commitInline()){render();showAdmin('members');}});
-$('#add-teacher-button').addEventListener('click',()=>addTeacherCard(''));
 $('#add-board-button').addEventListener('click',()=>showBoardEditor());
 $('#account-button').addEventListener('click',showAccount);
 $('#refresh-button').addEventListener('click',()=>refresh());
